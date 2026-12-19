@@ -117,6 +117,49 @@ class DonationAPITests(unittest.TestCase):
             response["headers"]["Access-Control-Allow-Methods"]
         )
 
+    def test_malformed_json_is_rejected(self):
+        event = {
+            "httpMethod": "POST",
+            "body": "{invalid json",
+        }
+
+        response = app.handler(event, None)
+
+        self.assertEqual(response["statusCode"], 400)
+        self.mock_table.put_item.assert_not_called()
+
+    def test_missing_location_is_rejected(self):
+        event = self.make_event("POST", {
+            "item_type": "blanket",
+            "quantity": 1,
+        })
+
+        response = app.handler(event, None)
+
+        self.assertEqual(response["statusCode"], 400)
+        self.mock_table.put_item.assert_not_called()
+
+    def test_quantity_above_limit_is_rejected(self):
+        event = self.make_event("POST", {
+            "item_type": "blanket",
+            "quantity": 501,
+            "location": "Guntur",
+        })
+
+        response = app.handler(event, None)
+
+        self.assertEqual(response["statusCode"], 400)
+        self.mock_table.put_item.assert_not_called()
+
+    def test_unsupported_method_is_rejected(self):
+        event = self.make_event("DELETE")
+
+        response = app.handler(event, None)
+
+        self.assertEqual(response["statusCode"], 405)
+        self.mock_table.put_item.assert_not_called()
+
+
 
 if __name__ == "__main__":
     unittest.main()
