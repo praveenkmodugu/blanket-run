@@ -129,9 +129,22 @@ def create_donation(event):
     })
 
 
+
 def list_donations():
-    result = table.scan(Limit=100)
-    donations = result.get("Items", [])
+    scan_options = {"Limit": 100}
+    donations = []
+
+    while True:
+        result = table.scan(**scan_options)
+
+        donations.extend(result.get("Items", []))
+
+        last_evaluated_key = result.get("LastEvaluatedKey")
+
+        if not last_evaluated_key:
+            break
+
+        scan_options["ExclusiveStartKey"] = last_evaluated_key
 
     donations.sort(
         key=lambda item: item.get("created_at", ""),
@@ -142,6 +155,7 @@ def list_donations():
         "count": len(donations),
         "donations": donations,
     })
+
 
 
 def handler(event, context):

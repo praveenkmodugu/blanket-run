@@ -172,6 +172,42 @@ class DonationAPITests(unittest.TestCase):
         self.mock_table.put_item.assert_not_called()
 
 
+    def test_donation_retrieval_follows_pagination(self):
+        self.mock_table.scan.side_effect = [
+            {
+                "Items": [
+                    {
+                        "id": "DONATION-1",
+                        "item_type": "blanket",
+                        "quantity": 2,
+                        "created_at": "2026-12-18T10:00:00+00:00",
+                    }
+                ],
+                "LastEvaluatedKey": {"id": "DONATION-1"},
+            },
+            {
+                "Items": [
+                    {
+                        "id": "DONATION-2",
+                        "item_type": "jacket",
+                        "quantity": 1,
+                        "created_at": "2026-12-19T10:00:00+00:00",
+                    }
+                ]
+            },
+        ]
+
+        response = app.handler(self.make_event("GET"), None)
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 200)
+        self.assertEqual(result["count"], 2)
+        self.assertEqual(self.mock_table.scan.call_count, 2)
+        self.assertEqual(
+            self.mock_table.scan.call_args_list[1].kwargs["ExclusiveStartKey"],
+            {"id": "DONATION-1"}
+        )
+
 
 
 
