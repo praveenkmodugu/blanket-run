@@ -1,3 +1,4 @@
+
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: Blanket Run - Winter donation coordination system
@@ -21,6 +22,16 @@ Resources:
         - AttributeName: id
           KeyType: HASH
 
+  BlanketRunApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: Prod
+      MethodSettings:
+        - ResourcePath: /*
+          HttpMethod: '*'
+          ThrottlingRateLimit: 5
+          ThrottlingBurstLimit: 10
+
   DonationsFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -40,19 +51,23 @@ Resources:
           Properties:
             Path: /donations
             Method: post
+            RestApiId: !Ref BlanketRunApi
+
         ListDonations:
           Type: Api
           Properties:
             Path: /donations
             Method: get
+            RestApiId: !Ref BlanketRunApi
+
         OptionsDonations:
           Type: Api
           Properties:
             Path: /donations
             Method: options
-
+            RestApiId: !Ref BlanketRunApi
 
 Outputs:
   DonationsApiUrl:
     Description: Blanket Run donations API endpoint
-    Value: !Sub "https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/donations"
+    Value: !Sub "https://${BlanketRunApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/donations"
