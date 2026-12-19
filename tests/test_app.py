@@ -159,6 +159,20 @@ class DonationAPITests(unittest.TestCase):
         self.assertEqual(response["statusCode"], 405)
         self.mock_table.put_item.assert_not_called()
 
+    def test_invalid_base64_body_is_rejected(self):
+        event = {
+            "httpMethod": "POST",
+            "isBase64Encoded": True,
+            "body": "a",
+        }
+
+        response = app.handler(event, None)
+
+        self.assertEqual(response["statusCode"], 400)
+        self.mock_table.put_item.assert_not_called()
+
+
+
 
 
 if __name__ == "__main__":

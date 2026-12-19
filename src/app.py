@@ -1,4 +1,5 @@
 import base64
+import binascii
 import json
 import logging
 import os
@@ -55,7 +56,12 @@ def create_donation(event):
     body = event.get("body") or ""
 
     if event.get("isBase64Encoded") and body:
-        body = base64.b64decode(body).decode("utf-8")
+        try:
+            body = base64.b64decode(body, validate=True).decode("utf-8")
+        except (binascii.Error, UnicodeDecodeError, TypeError, ValueError):
+            return make_response(400, {
+                "error": "Request body must contain valid Base64-encoded UTF-8"
+            })
 
     try:
         data = json.loads(body) if isinstance(body, str) else body
