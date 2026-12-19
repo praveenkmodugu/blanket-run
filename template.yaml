@@ -1,0 +1,58 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Blanket Run - Winter donation coordination system
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Timeout: 10
+    MemorySize: 128
+
+Resources:
+  BlanketRunTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: BlanketRun
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  DonationsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: app.handler
+      Description: Handles blanket and jacket donations
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref BlanketRunTable
+          DYNAMODB_ENDPOINT_URL: ""
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref BlanketRunTable
+      Events:
+        CreateDonation:
+          Type: Api
+          Properties:
+            Path: /donations
+            Method: post
+        ListDonations:
+          Type: Api
+          Properties:
+            Path: /donations
+            Method: get
+        OptionsDonations:
+          Type: Api
+          Properties:
+            Path: /donations
+            Method: options
+
+
+Outputs:
+  DonationsApiUrl:
+    Description: Blanket Run donations API endpoint
+    Value: !Sub "https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/donations"

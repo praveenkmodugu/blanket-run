@@ -1,0 +1,220 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#f5f7f4">
+
+    <title>Blanket Run — Share Warmth This Winter</title>
+    <meta name="description" content="Help your community stay warm. Donate blankets and jackets through Blanket Run.">
+
+    <link rel="stylesheet" href="style.css">
+    <script src="app.js" defer></script>
+</head>
+
+<body>
+
+    <header class="site-header">
+        <a href="#" class="brand">
+            <span class="brand-icon">B</span>
+            <span>blanket<span class="brand-accent">run</span></span>
+        </a>
+
+        <nav>
+            <a href="#how-it-works">How it works</a>
+            <a href="#donations">Donations</a>
+            <a href="#donate" class="nav-button">Donate now</a>
+        </nav>
+    </header>
+
+    <main>
+
+        <section class="hero">
+            <div class="hero-content">
+                <span class="eyebrow">A LITTLE WARMTH GOES A LONG WAY</span>
+
+                <h1>
+                    This winter,<br>
+                    let's make sure<br>
+                    <span>no one feels cold.</span>
+                </h1>
+
+                <p>
+                    Your unused blankets and jackets can make
+                    someone else's winter a little warmer.
+                    Give what you can. Every contribution matters.
+                </p>
+
+                <div class="hero-actions">
+                    <a href="#donate" class="primary-button">Share some warmth</a>
+                    <a href="#donations" class="text-link">Explore donations ↓</a>
+                </div>
+            </div>
+
+            <div class="hero-art" aria-hidden="true">
+                <div class="warmth-circle">
+                    <span class="warmth-symbol">❄</span>
+                    <div class="warmth-message">
+                        <strong>Warmth is meant to be shared.</strong>
+                        <span>One community. One warmer winter.</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="impact" aria-label="Donation statistics">
+            <div class="impact-heading">
+                <span class="eyebrow">OUR COMMUNITY IMPACT</span>
+                <h2>Every donation makes a difference.</h2>
+            </div>
+
+            <div class="stats-grid">
+                <article class="stat-card">
+                    <span class="stat-label">DONATIONS</span>
+                    <strong id="total-donations">—</strong>
+                    <span class="stat-description">Contributions shared</span>
+                </article>
+
+                <article class="stat-card">
+                    <span class="stat-label">BLANKETS</span>
+                    <strong id="blanket-count">—</strong>
+                    <span class="stat-description">Blankets contributed</span>
+                </article>
+
+                <article class="stat-card">
+                    <span class="stat-label">JACKETS</span>
+                    <strong id="jacket-count">—</strong>
+                    <span class="stat-description">Jackets contributed</span>
+                </article>
+            </div>
+        </section>
+
+        <section class="how-section" id="how-it-works">
+            <div class="section-heading">
+                <span class="eyebrow">SIMPLE ACTS. REAL IMPACT.</span>
+                <h2>Giving warmth is simple.</h2>
+            </div>
+
+            <div class="steps-grid">
+                <article class="step-card">
+                    <span class="step-number">01</span>
+                    <h3>Choose what to give</h3>
+                    <p>Pick a blanket or jacket that is new or in good condition.</p>
+                </article>
+
+                <article class="step-card">
+                    <span class="step-number">02</span>
+                    <h3>Share your location</h3>
+                    <p>Tell the community where your donation is available.</p>
+                </article>
+
+                <article class="step-card">
+                    <span class="step-number">03</span>
+                    <h3>Make winter warmer</h3>
+                    <p>Your contribution becomes visible to the community.</p>
+                </article>
+            </div>
+        </section>
+
+        <section class="donate-section" id="donate">
+            <div class="donate-intro">
+                <span class="eyebrow">BE SOMEONE'S WARMTH</span>
+                <h2>Give what you can.</h2>
+                <p>
+                    You don't need to do something extraordinary.
+                    Sometimes, sharing what you already have is enough.
+                </p>
+            </div>
+
+            <form id="donation-form" class="donation-form">
+
+                <div class="form-heading">
+                    <h3>Register a donation</h3>
+                    <p>Tell us a little about what you're sharing.</p>
+                </div>
+
+                <label for="item-type">What would you like to donate?</label>
+                <select id="item-type" name="item_type" required>
+                    <option value="blanket">Blanket</option>
+                    <option value="jacket">Jacket</option>
+                </select>
+
+                <label for="quantity">Quantity</label>
+                <input
+                    type="number"
+                    id="quantity"
+                    name="quantity"
+                    min="1"
+                    max="500"
+                    value="1"
+                    required
+                >
+
+                <label for="location">Your location</label>
+                <input
+                    type="text"
+                    id="location"
+                    name="location"
+                    maxlength="100"
+                    placeholder="e.g. Guntur, Andhra Pradesh"
+                    required
+                >
+
+                <label for="condition">Condition</label>
+                <select id="condition" name="condition" required>
+                    <option value="good">Good condition</option>
+                    <option value="new">Brand new</option>
+                </select>
+
+                <label for="notes">Additional notes <span>(optional)</span></label>
+                <textarea
+                    id="notes"
+                    name="notes"
+                    maxlength="500"
+                    rows="3"
+                    placeholder="Anything else people should know?"
+                ></textarea>
+
+                <button type="submit" id="submit-button" class="primary-button">
+                    Register my donation
+                </button>
+
+                <p id="form-message" role="status" aria-live="polite"></p>
+            </form>
+        </section>
+
+        <section class="donations-section" id="donations">
+            <div class="section-heading">
+                <span class="eyebrow">COMMUNITY CONTRIBUTIONS</span>
+                <h2>Warmth being shared.</h2>
+                <p>Explore the donations registered by our community.</p>
+            </div>
+
+            <div class="donation-toolbar">
+                <span id="donation-count">Loading donations...</span>
+
+                <button id="refresh-button" class="refresh-button" type="button">
+                    Refresh list ↻
+                </button>
+            </div>
+
+            <div id="donation-list" class="donation-grid">
+                <p class="loading-message">Loading community donations...</p>
+            </div>
+        </section>
+
+    </main>
+
+    <footer class="site-footer">
+        <a href="#" class="brand">
+            <span class="brand-icon">B</span>
+            <span>blanket<span class="brand-accent">run</span></span>
+        </a>
+
+        <p>A small act of kindness can make a big difference.</p>
+        <span>Made to share warmth. © 2026 Blanket Run.</span>
+    </footer>
+
+</body>
+</html>
