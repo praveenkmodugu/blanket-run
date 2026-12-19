@@ -38,6 +38,29 @@ Blanket Run provides a platform to register and discover available winter donati
 4. The donation is stored in the database.
 5. The website retrieves and displays community donations.
 
+## Local Development in GitHub Codespaces
+
+The local development server (`dev_server.py`) serves the frontend and proxies `/api/donations` requests to the local AWS SAM backend.
+
+Start the backend in one terminal:
+
+```bash
+sam local start-api \
+  --docker-network blanket-run-network \
+  --env-vars env.local.json \
+  --region ap-south-1
+```
+
+Start the frontend and API proxy in a second terminal:
+
+```bash
+python3 dev_server.py
+```
+
+Open the forwarded port `8080` in GitHub Codespaces to access the application.
+
+The ExtendDB database must also be running for donation operations to work.
+
 ## API Endpoints
 
 | Method | Endpoint | Purpose |
@@ -50,6 +73,7 @@ Blanket Run provides a platform to register and discover available winter donati
 
 ```text
 blanket-run/
+├── dev_server.py
 ├── frontend/
 │   ├── index.html
 │   ├── style.css

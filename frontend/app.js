@@ -1,21 +1,8 @@
 
 // Blanket Run — Frontend application
 
-// Find the Codespaces API URL automatically.
-// The frontend will run on port 8080 and the API on port 3000.
-const API_BASE_URL = (() => {
-    const hostname = window.location.hostname;
-    const match = hostname.match(/^(.*)-\d+\.app\.github\.dev$/);
-
-    if (match) {
-        return `${window.location.protocol}//${match[1]}-3000.app.github.dev`;
-    }
-
-    // Local development fallback.
-    return "http://127.0.0.1:3000";
-})();
-
-const DONATIONS_URL = `${API_BASE_URL}/donations`;
+// Use the same-origin development proxy for API requests.
+const DONATIONS_URL = "/api/donations";
 
 const form = document.getElementById("donation-form");
 const submitButton = document.getElementById("submit-button");
