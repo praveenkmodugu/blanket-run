@@ -42,6 +42,8 @@ Resources:
         Variables:
           TABLE_NAME: !Ref BlanketRunTable
           DYNAMODB_ENDPOINT_URL: ""
+          LOCAL_DYNAMODB_ACCESS_KEY_ID: ""
+          LOCAL_DYNAMODB_SECRET_ACCESS_KEY: ""
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref BlanketRunTable

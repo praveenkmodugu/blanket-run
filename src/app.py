@@ -20,8 +20,8 @@ if ENDPOINT_URL:
     db_options = {
         "endpoint_url": ENDPOINT_URL,
         "region_name": "us-east-1",
-        "aws_access_key_id": "AKIAIOSFODNN7EXAMPLE",
-        "aws_secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        "aws_access_key_id": os.environ["LOCAL_DYNAMODB_ACCESS_KEY_ID"],
+        "aws_secret_access_key": os.environ["LOCAL_DYNAMODB_SECRET_ACCESS_KEY"],
     }
 else:
     # Real AWS Lambda configuration
