@@ -857,3 +857,177 @@ button:focus-visible {
         grid-column: 1;
     }
 }
+
+
+
+
+/* VOLUNTEER PICKUP DASHBOARD */
+
+.pickup-dashboard {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    max-width: 1100px;
+    margin: 22px auto;
+}
+
+.pickup-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 22px;
+    background: #ffffff;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.pickup-stat span {
+    color: var(--text-muted, #777777);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.pickup-stat strong {
+    color: var(--green, #285748);
+    font-size: 32px;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.pickup-filter {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    max-width: 1100px;
+    margin: 0 auto 20px;
+    padding: 14px 18px;
+    background: #ffffff;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.pickup-filter label {
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.pickup-filter select {
+    min-width: 220px;
+    padding: 11px 14px;
+    color: var(--text);
+    background: #fbfbf8;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.pickup-filter select:focus {
+    outline: 2px solid var(--green-light);
+    outline-offset: 2px;
+}
+
+/* Responsive dashboard */
+@media (max-width: 650px) {
+    .pickup-dashboard {
+        grid-template-columns: 1fr;
+        gap: 10px;
+    }
+
+    .pickup-stat {
+        padding: 17px;
+    }
+
+    .pickup-stat strong {
+        font-size: 26px;
+    }
+
+    .pickup-filter {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .pickup-filter select {
+        width: 100%;
+        min-width: 0;
+    }
+}
+
+
+
+/* VOLUNTEER PICKUP STATUS BADGES */
+
+.pickup-status {
+    display: inline-flex;
+    align-items: center;
+    width: fit-content;
+    margin-top: 10px;
+    padding: 6px 12px;
+    border-radius: 30px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+}
+
+.pickup-status-available {
+    color: #236b45;
+    background: #e8f5ec;
+}
+
+.pickup-status-claimed {
+    color: #946200;
+    background: #fff4d6;
+}
+
+.pickup-status-collected {
+    color: #285a83;
+    background: #e8f1fa;
+}
+
+.pickup-status-unknown {
+    color: #555555;
+    background: #eeeeee;
+}
+
+/* VOLUNTEER DASHBOARD INTRODUCTION */
+
+.pickup-intro {
+    max-width: 1100px;
+    margin: 24px auto 16px;
+    padding: 22px 24px;
+    background: #ffffff;
+    border: 1px solid var(--border);
+    border-radius: 13px;
+}
+
+.pickup-intro h3 {
+    color: var(--green);
+    font-size: 18px;
+    margin-bottom: 10px;
+}
+
+.pickup-intro p {
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.7;
+    margin-top: 8px;
+}
+
+.pickup-intro .pickup-identity-note {
+    padding: 10px 12px;
+    background: #f5f7f2;
+    border-radius: 8px;
+    font-size: 12px;
+}
+
+/* Mobile introduction */
+@media (max-width: 650px) {
+    .pickup-intro {
+        padding: 17px;
+        margin-top: 18px;
+    }
+}
+
+

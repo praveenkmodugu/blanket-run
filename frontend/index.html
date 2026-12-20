@@ -331,6 +331,23 @@
             </div>
 
 
+            <div class="pickup-intro">
+                <h3>Volunteer pickup dashboard</h3>
+
+                <p>
+                    Browse available donations, claim a pickup, and mark it
+                    as collected once you have received it.
+                </p>
+
+
+                <p class="pickup-identity-note">
+                    Enter the same volunteer name when returning to manage
+                    your pickups. Volunteer names are self-reported in this
+                    prototype and are not verified accounts.
+                </p>
+            </div>
+
+
 
             <div class="volunteer-controls">
                 <label for="volunteer-name">Volunteer name</label>
@@ -342,6 +359,45 @@
                 >
                 <p id="volunteer-message" role="status" aria-live="polite"></p>
             </div>
+
+
+
+            <!-- Volunteer pickup dashboard -->
+            <div class="pickup-dashboard">
+
+                <div class="pickup-stat">
+                    <span>Available pickups</span>
+                    <strong id="available-pickup-count">0</strong>
+                </div>
+
+                <div class="pickup-stat">
+                    <span>My active pickups</span>
+                    <strong id="my-active-pickup-count">0</strong>
+                </div>
+
+                <div class="pickup-stat">
+                    <span>My completed pickups</span>
+                    <strong id="my-completed-pickup-count">0</strong>
+                </div>
+
+            </div>
+
+            <!-- Donation filters -->
+            <div class="pickup-filter">
+
+                <label for="donation-filter">
+                    Filter donations
+                </label>
+
+                <select id="donation-filter">
+                    <option value="all">All donations</option>
+                    <option value="available">Available pickups</option>
+                    <option value="mine-active">My active pickups</option>
+                    <option value="mine-completed">My completed pickups</option>
+                </select>
+
+            </div>
+
 
 
 

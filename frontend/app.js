@@ -40,6 +40,25 @@ const COMPLETE_PICKUP_URL = "/api/donations/collect";
 const volunteerNameInput = document.getElementById("volunteer-name");
 const volunteerMessage = document.getElementById("volunteer-message");
 
+// Remember volunteer name during the current browser session.
+const VOLUNTEER_SESSION_KEY = "blanketRunVolunteerName";
+
+volunteerNameInput.value =
+    sessionStorage.getItem(VOLUNTEER_SESSION_KEY) || "";
+
+// Volunteer dashboard elements.
+const availablePickupCount =
+    document.getElementById("available-pickup-count");
+
+const myActivePickupCount =
+    document.getElementById("my-active-pickup-count");
+
+const myCompletedPickupCount =
+    document.getElementById("my-completed-pickup-count");
+
+const donationFilter =
+    document.getElementById("donation-filter");
+
 
 // Display a form message.
 function showMessage(message, type = "success") {
@@ -74,8 +93,21 @@ function createDonationCard(donation) {
 
     const currentStatus = donation.status || "available";
 
-    const status = document.createElement("p");
-    status.textContent = `Status: ${currentStatus}`;
+    const statusLabels = {
+        available: "Available",
+        claimed: "Claimed",
+        collected: "Collected"
+    };
+
+    const statusClass = ["available", "claimed", "collected"]
+        .includes(currentStatus)
+        ? currentStatus
+        : "unknown";
+
+    const status = document.createElement("span");
+    status.className = `pickup-status pickup-status-${statusClass}`;
+    status.textContent =
+        statusLabels[currentStatus] || `Status: ${currentStatus}`;
 
     card.append(tag, title, location, status);
 
@@ -103,9 +135,9 @@ function createDonationCard(donation) {
         claimButton.className = "primary-button";
         claimButton.textContent = "Claim pickup";
 
-        claimButton.addEventListener("click", () => {
-            claimPickup(donation.id);
-        });
+    claimButton.addEventListener("click", () => {
+        claimPickup(donation.id, claimButton);
+    });
 
         card.appendChild(claimButton);
 
@@ -126,7 +158,7 @@ function createDonationCard(donation) {
             completeButton.textContent = "Mark as collected";
 
             completeButton.addEventListener("click", () => {
-                completePickup(donation.id);
+                completePickup(donation.id, completeButton);
             });
 
             card.appendChild(completeButton);
@@ -144,7 +176,7 @@ function createDonationCard(donation) {
 
 
 // Claim an available donation for a volunteer.
-async function claimPickup(donationId) {
+async function claimPickup(donationId, button) {
     const volunteerName = volunteerNameInput.value.trim();
 
     if (!volunteerName) {
@@ -154,6 +186,11 @@ async function claimPickup(donationId) {
         volunteerNameInput.focus();
         return;
     }
+
+    const originalLabel = button.textContent;
+
+    button.disabled = true;
+    button.textContent = "Claiming...";
 
     try {
         const response = await fetch(CLAIM_PICKUP_URL, {
@@ -187,12 +224,17 @@ async function claimPickup(donationId) {
             error.message || "Unable to claim pickup. Please try again.";
 
         volunteerMessage.style.color = "#b42318";
+
+    } finally {
+        button.disabled = false;
+        button.textContent = originalLabel;
     }
 }
 
 
 // Mark a claimed donation as collected.
-async function completePickup(donationId) {
+
+async function completePickup(donationId, button) {
     const volunteerName = volunteerNameInput.value.trim();
 
     if (!volunteerName) {
@@ -202,6 +244,11 @@ async function completePickup(donationId) {
         volunteerNameInput.focus();
         return;
     }
+
+    const originalLabel = button.textContent;
+
+    button.disabled = true;
+    button.textContent = "Completing...";
 
     try {
         const response = await fetch(COMPLETE_PICKUP_URL, {
@@ -237,12 +284,30 @@ async function completePickup(donationId) {
             error.message || "Unable to complete pickup. Please try again.";
 
         volunteerMessage.style.color = "#b42318";
+
+    } finally {
+        button.disabled = false;
+        button.textContent = originalLabel;
     }
 }
 
 
-// Refresh donation cards when the volunteer name changes.
-volunteerNameInput.addEventListener("change", loadDonations);
+
+// Save volunteer name and refresh dashboard when it changes.
+volunteerNameInput.addEventListener("change", () => {
+    const volunteerName = volunteerNameInput.value.trim();
+
+    if (volunteerName) {
+        sessionStorage.setItem(
+            VOLUNTEER_SESSION_KEY,
+            volunteerName
+        );
+    } else {
+        sessionStorage.removeItem(VOLUNTEER_SESSION_KEY);
+    }
+
+    loadDonations();
+});
 
 
 
@@ -268,6 +333,40 @@ async function loadDonations() {
         const donations = Array.isArray(data.donations)
             ? data.donations
             : [];
+
+        
+        // Calculate volunteer dashboard statistics.
+        const currentVolunteer = volunteerNameInput.value.trim();
+
+        const availableDonations = donations.filter(
+            donation => (donation.status || "available") === "available"
+        );
+
+        const myActiveDonations = currentVolunteer
+            ? donations.filter(
+                donation =>
+                    donation.status === "claimed" &&
+                    donation.claimed_by === currentVolunteer
+            )
+            : [];
+
+        const myCompletedDonations = currentVolunteer
+            ? donations.filter(
+                donation =>
+                    donation.status === "collected" &&
+                    donation.claimed_by === currentVolunteer
+            )
+            : [];
+
+        availablePickupCount.textContent =
+            availableDonations.length;
+
+        myActivePickupCount.textContent =
+            myActiveDonations.length;
+
+        myCompletedPickupCount.textContent =
+            myCompletedDonations.length;
+
 
         // Calculate impact statistics.
         const blanketQuantity = donations
@@ -303,9 +402,80 @@ async function loadDonations() {
             return;
         }
 
-        donations.forEach(donation => {
+        
+        // Apply the selected donation filter.
+        const selectedFilter = donationFilter.value;
+        let visibleDonations = donations;
+
+        if (selectedFilter === "available") {
+            visibleDonations = donations.filter(
+                donation =>
+                    (donation.status || "available") === "available"
+            );
+
+        } else if (selectedFilter === "mine-active") {
+            visibleDonations = currentVolunteer
+                ? donations.filter(
+                    donation =>
+                        donation.status === "claimed" &&
+                        donation.claimed_by === currentVolunteer
+                )
+                : [];
+
+        } else if (selectedFilter === "mine-completed") {
+            visibleDonations = currentVolunteer
+                ? donations.filter(
+                    donation =>
+                        donation.status === "collected" &&
+                        donation.claimed_by === currentVolunteer
+                )
+                : [];
+        }
+
+        // Display filtered donation cards.
+        donationList.replaceChildren();
+
+
+        if (visibleDonations.length === 0) {
+            const emptyMessage = document.createElement("p");
+            emptyMessage.className = "empty-message";
+
+            if (!currentVolunteer &&
+                ["mine-active", "mine-completed"].includes(selectedFilter)) {
+
+                emptyMessage.textContent =
+                    "Enter your volunteer name to view your pickups.";
+
+            } else if (selectedFilter === "available") {
+
+                emptyMessage.textContent =
+                    "No available pickups right now. Please check back later.";
+
+            } else if (selectedFilter === "mine-active") {
+
+                emptyMessage.textContent =
+                    "You have no active pickups. Explore available donations to claim one.";
+
+            } else if (selectedFilter === "mine-completed") {
+
+                emptyMessage.textContent =
+                    "You haven't completed any pickups yet. Your completed pickups will appear here.";
+
+            } else {
+
+                emptyMessage.textContent =
+                    "No donations have been registered yet. Be the first to share some warmth!";
+            }
+
+            donationList.appendChild(emptyMessage);
+            return;
+        }
+
+
+        visibleDonations.forEach(donation => {
             donationList.appendChild(createDonationCard(donation));
         });
+
 
     } catch (error) {
         console.error("Unable to load donations:", error);
@@ -655,6 +825,9 @@ form.addEventListener("submit", async (event) => {
 
 // Refresh donation list manually.
 refreshButton.addEventListener("click", loadDonations);
+
+// Filter donations when the selected option changes.
+donationFilter.addEventListener("change", loadDonations);
 
 
 // Load donations when the website opens.

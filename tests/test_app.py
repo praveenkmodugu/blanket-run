@@ -484,6 +484,483 @@ class DonationAPITests(unittest.TestCase):
 
         self.mock_table.update_item.assert_not_called()
 
+    
+    def test_valid_shelter_is_registered(self):
+        event = self.make_event("POST", {
+            "name": "Guntur Community Shelter",
+            "location": "Guntur",
+            "blankets_requested": 20,
+            "jackets_requested": 10,
+        }, path="/shelters")
+
+        response = app.handler(event, None)
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 201)
+        self.assertEqual(
+            result["message"],
+            "Shelter registered successfully"
+        )
+
+        self.mock_table.put_item.assert_called_once()
+
+        saved_item = self.mock_table.put_item.call_args.kwargs["Item"]
+
+        self.assertEqual(saved_item["record_type"], "shelter")
+        self.assertEqual(saved_item["name"], "Guntur Community Shelter")
+        self.assertEqual(saved_item["blankets_requested"], 20)
+        self.assertEqual(saved_item["jackets_requested"], 10)
+        self.assertEqual(saved_item["blankets_reserved"], 0)
+        self.assertEqual(saved_item["jackets_fulfilled"], 0)
+
+    def test_shelter_without_name_is_rejected(self):
+        event = self.make_event("POST", {
+            "location": "Guntur",
+            "blankets_requested": 20,
+        }, path="/shelters")
+
+        response = app.handler(event, None)
+
+        self.assertEqual(response["statusCode"], 400)
+        self.mock_table.put_item.assert_not_called()
+
+    def test_shelter_without_location_is_rejected(self):
+        event = self.make_event("POST", {
+            "name": "Guntur Community Shelter",
+            "blankets_requested": 20,
+        }, path="/shelters")
+
+        response = app.handler(event, None)
+
+        self.assertEqual(response["statusCode"], 400)
+        self.mock_table.put_item.assert_not_called()
+
+    def test_invalid_shelter_quantity_is_rejected(self):
+        event = self.make_event("POST", {
+            "name": "Guntur Community Shelter",
+            "location": "Guntur",
+            "blankets_requested": -1,
+            "jackets_requested": 10,
+        }, path="/shelters")
+
+        response = app.handler(event, None)
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 400)
+        self.assertIn("blankets_requested", result["error"])
+        self.mock_table.put_item.assert_not_called()
+
+    def test_shelter_listing_calculates_remaining_needs(self):
+        self.mock_table.scan.return_value = {
+            "Items": [
+                {
+                    "id": "SHELTER-1",
+                    "record_type": "shelter",
+                    "name": "Guntur Community Shelter",
+                    "location": "Guntur",
+                    "blankets_requested": 20,
+                    "blankets_reserved": 5,
+                    "blankets_fulfilled": 8,
+                    "jackets_requested": 10,
+                    "jackets_reserved": 2,
+                    "jackets_fulfilled": 1,
+                    "created_at": "2026-12-20T10:00:00+00:00",
+                },
+                {
+                    "id": "DONATION-1",
+                    "record_type": "donation",
+                },
+                {
+                    "id": "CP-1",
+                    "record_type": "collection_point",
+                },
+            ]
+        }
+
+        response = app.handler(
+            self.make_event("GET", path="/shelters"),
+            None,
+        )
+
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 200)
+        self.assertEqual(result["count"], 1)
+
+        shelter = result["shelters"][0]
+
+        self.assertEqual(
+            shelter["blankets_remaining"],
+            7,
+        )
+        self.assertEqual(
+            shelter["jackets_remaining"],
+            7,
+        )
+
+    def test_shelter_listing_follows_pagination(self):
+        self.mock_table.scan.side_effect = [
+            {
+                "Items": [
+                    {
+                        "id": "SHELTER-1",
+                        "record_type": "shelter",
+                        "name": "Shelter One",
+                        "location": "Guntur",
+                        "blankets_requested": 10,
+                        "blankets_reserved": 0,
+                        "blankets_fulfilled": 0,
+                        "jackets_requested": 5,
+                        "jackets_reserved": 0,
+                        "jackets_fulfilled": 0,
+                        "created_at": "2026-12-19T10:00:00+00:00",
+                    }
+                ],
+                "LastEvaluatedKey": {"id": "PAGE-2"},
+            },
+            {
+                "Items": [
+                    {
+                        "id": "SHELTER-2",
+                        "record_type": "shelter",
+                        "name": "Shelter Two",
+                        "location": "Vijayawada",
+                        "blankets_requested": 15,
+                        "blankets_reserved": 0,
+                        "blankets_fulfilled": 0,
+                        "jackets_requested": 8,
+                        "jackets_reserved": 0,
+                        "jackets_fulfilled": 0,
+                        "created_at": "2026-12-20T10:00:00+00:00",
+                    }
+                ]
+            },
+        ]
+
+        response = app.handler(
+            self.make_event("GET", path="/shelters"),
+            None,
+        )
+
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 200)
+        self.assertEqual(result["count"], 2)
+        self.assertEqual(self.mock_table.scan.call_count, 2)
+
+        self.assertEqual(
+            result["shelters"][0]["id"],
+            "SHELTER-2",
+        )
+
+        second_scan = self.mock_table.scan.call_args_list[1]
+
+        self.assertEqual(
+            second_scan.kwargs["ExclusiveStartKey"],
+            {"id": "PAGE-2"},
+        )
+
+    
+    def test_shelter_needs_can_be_updated(self):
+        event = self.make_event("POST", {
+            "shelter_id": "SHELTER-1",
+            "blankets_requested": 15,
+        }, path="/shelters/needs")
+
+        self.mock_table.get_item.return_value = {
+            "Item": {
+                "id": "SHELTER-1",
+                "record_type": "shelter",
+                "blankets_requested": 20,
+                "blankets_reserved": 5,
+                "blankets_fulfilled": 8,
+                "jackets_requested": 10,
+                "jackets_reserved": 2,
+                "jackets_fulfilled": 1,
+            }
+        }
+
+        self.mock_table.update_item.return_value = {
+            "Attributes": {
+                "id": "SHELTER-1",
+                "record_type": "shelter",
+                "blankets_requested": 15,
+                "blankets_reserved": 5,
+                "blankets_fulfilled": 8,
+                "jackets_requested": 10,
+                "jackets_reserved": 2,
+                "jackets_fulfilled": 1,
+            }
+        }
+
+        response = app.handler(event, None)
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 200)
+        self.assertEqual(
+            result["message"],
+            "Shelter needs updated successfully"
+        )
+        self.assertEqual(
+            result["shelter"]["blankets_remaining"],
+            2
+        )
+        self.assertEqual(
+            result["shelter"]["jackets_remaining"],
+            7
+        )
+
+        self.mock_table.update_item.assert_called_once()
+
+    def test_shelter_needs_cannot_be_reduced_below_allocations(self):
+        event = self.make_event("POST", {
+            "shelter_id": "SHELTER-1",
+            "blankets_requested": 12,
+        }, path="/shelters/needs")
+
+        self.mock_table.get_item.return_value = {
+            "Item": {
+                "id": "SHELTER-1",
+                "record_type": "shelter",
+                "blankets_requested": 20,
+                "blankets_reserved": 5,
+                "blankets_fulfilled": 8,
+                "jackets_requested": 10,
+                "jackets_reserved": 0,
+                "jackets_fulfilled": 0,
+            }
+        }
+
+        response = app.handler(event, None)
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 409)
+        self.assertIn("cannot be lower", result["error"])
+
+        self.mock_table.update_item.assert_not_called()
+
+    def test_updating_missing_shelter_is_rejected(self):
+        event = self.make_event("POST", {
+            "shelter_id": "MISSING-SHELTER",
+            "blankets_requested": 15,
+        }, path="/shelters/needs")
+
+        self.mock_table.get_item.return_value = {}
+
+        response = app.handler(event, None)
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 404)
+        self.assertEqual(result["error"], "Shelter not found")
+
+        self.mock_table.update_item.assert_not_called()
+
+    def test_concurrent_shelter_change_is_rejected(self):
+        event = self.make_event("POST", {
+            "shelter_id": "SHELTER-1",
+            "blankets_requested": 18,
+        }, path="/shelters/needs")
+
+        self.mock_table.get_item.return_value = {
+            "Item": {
+                "id": "SHELTER-1",
+                "record_type": "shelter",
+                "blankets_requested": 20,
+                "blankets_reserved": 5,
+                "blankets_fulfilled": 8,
+                "jackets_requested": 10,
+                "jackets_reserved": 2,
+                "jackets_fulfilled": 1,
+            }
+        }
+
+        self.mock_table.update_item.side_effect = (
+            app.botocore.exceptions.ClientError(
+                {
+                    "Error": {
+                        "Code": "ConditionalCheckFailedException",
+                        "Message": "Shelter record changed",
+                    }
+                },
+                "UpdateItem",
+            )
+        )
+
+        response = app.handler(event, None)
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 409)
+        self.assertIn("Refresh the shelter", result["error"])
+
+        self.mock_table.update_item.assert_called_once()
+
+    
+    def test_shelter_matching_aggregates_same_locality_inventory(self):
+        self.mock_table.scan.return_value = {
+            "Items": [
+                {
+                    "id": "SHELTER-1",
+                    "record_type": "shelter",
+                    "name": "Demo Shelter - Guntur",
+                    "location": "Guntur",
+                    "blankets_requested": 15,
+                    "blankets_reserved": 0,
+                    "blankets_fulfilled": 0,
+                    "jackets_requested": 10,
+                    "jackets_reserved": 0,
+                    "jackets_fulfilled": 0,
+                },
+                {
+                    "id": "CP-1",
+                    "record_type": "collection_point",
+                    "name": "Guntur Point One",
+                    "location": "Guntur, Andhra Pradesh",
+                    "blankets_available": 2,
+                    "jackets_available": 0,
+                },
+                {
+                    "id": "CP-2",
+                    "record_type": "collection_point",
+                    "name": "Guntur Point Two",
+                    "location": "Guntur",
+                    "blankets_available": 7,
+                    "jackets_available": 0,
+                },
+                {
+                    "id": "CP-3",
+                    "record_type": "collection_point",
+                    "name": "Vijayawada Point",
+                    "location": "Vijayawada",
+                    "blankets_available": 100,
+                    "jackets_available": 50,
+                },
+                {
+                    "id": "DON-1",
+                    "record_type": "donation",
+                    "location": "Guntur",
+                },
+            ]
+        }
+
+        response = app.handler(
+            self.make_event("GET", path="/shelters/matches"),
+            None,
+        )
+
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 200)
+        self.assertEqual(result["count"], 1)
+
+        match = result["matches"][0]
+
+        self.assertEqual(match["shelter_name"], "Demo Shelter - Guntur")
+        self.assertEqual(len(match["matching_collection_points"]), 2)
+
+        self.assertEqual(match["blankets"]["remaining_need"], 15)
+        self.assertEqual(match["blankets"]["stock_on_hand"], 9)
+        self.assertEqual(match["blankets"]["potential_coverage"], 9)
+        self.assertEqual(match["blankets"]["shortfall"], 6)
+
+        self.assertEqual(match["jackets"]["remaining_need"], 10)
+        self.assertEqual(match["jackets"]["stock_on_hand"], 0)
+        self.assertEqual(match["jackets"]["potential_coverage"], 0)
+        self.assertEqual(match["jackets"]["shortfall"], 10)
+
+    def test_shelter_matching_excludes_other_localities(self):
+        self.mock_table.scan.return_value = {
+            "Items": [
+                {
+                    "id": "SHELTER-1",
+                    "record_type": "shelter",
+                    "name": "Guntur Shelter",
+                    "location": "Guntur",
+                    "blankets_requested": 5,
+                    "blankets_reserved": 0,
+                    "blankets_fulfilled": 0,
+                    "jackets_requested": 2,
+                    "jackets_reserved": 0,
+                    "jackets_fulfilled": 0,
+                },
+                {
+                    "id": "CP-1",
+                    "record_type": "collection_point",
+                    "name": "Vijayawada Point",
+                    "location": "Vijayawada",
+                    "blankets_available": 50,
+                    "jackets_available": 20,
+                },
+            ]
+        }
+
+        response = app.handler(
+            self.make_event("GET", path="/shelters/matches"),
+            None,
+        )
+
+        result = json.loads(response["body"])
+        match = result["matches"][0]
+
+        self.assertEqual(response["statusCode"], 200)
+        self.assertEqual(match["matching_collection_points"], [])
+        self.assertEqual(match["blankets"]["stock_on_hand"], 0)
+        self.assertEqual(match["blankets"]["shortfall"], 5)
+        self.assertEqual(match["jackets"]["stock_on_hand"], 0)
+        self.assertEqual(match["jackets"]["shortfall"], 2)
+
+    def test_shelter_matching_follows_pagination(self):
+        self.mock_table.scan.side_effect = [
+            {
+                "Items": [
+                    {
+                        "id": "SHELTER-1",
+                        "record_type": "shelter",
+                        "name": "Guntur Shelter",
+                        "location": "Guntur",
+                        "blankets_requested": 10,
+                        "blankets_reserved": 0,
+                        "blankets_fulfilled": 0,
+                        "jackets_requested": 5,
+                        "jackets_reserved": 0,
+                        "jackets_fulfilled": 0,
+                    }
+                ],
+                "LastEvaluatedKey": {"id": "PAGE-2"},
+            },
+            {
+                "Items": [
+                    {
+                        "id": "CP-1",
+                        "record_type": "collection_point",
+                        "name": "Guntur Point",
+                        "location": "Guntur",
+                        "blankets_available": 4,
+                        "jackets_available": 2,
+                    }
+                ]
+            },
+        ]
+
+        response = app.handler(
+            self.make_event("GET", path="/shelters/matches"),
+            None,
+        )
+
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 200)
+        self.assertEqual(self.mock_table.scan.call_count, 2)
+
+        match = result["matches"][0]
+
+        self.assertEqual(match["blankets"]["stock_on_hand"], 4)
+        self.assertEqual(match["blankets"]["shortfall"], 6)
+        self.assertEqual(match["jackets"]["stock_on_hand"], 2)
+        self.assertEqual(match["jackets"]["shortfall"], 3)
+
+
+
+
 
 if __name__ == "__main__":
     unittest.main()

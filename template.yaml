@@ -132,6 +132,55 @@ Resources:
             Method: options
             RestApiId: !Ref BlanketRunApi
 
+        CreateShelter:
+          Type: Api
+          Properties:
+            Path: /shelters
+            Method: post
+            RestApiId: !Ref BlanketRunApi
+
+        ListShelters:
+          Type: Api
+          Properties:
+            Path: /shelters
+            Method: get
+            RestApiId: !Ref BlanketRunApi
+
+        OptionsShelters:
+          Type: Api
+          Properties:
+            Path: /shelters
+            Method: options
+            RestApiId: !Ref BlanketRunApi
+
+        UpdateShelterNeeds:
+          Type: Api
+          Properties:
+            Path: /shelters/needs
+            Method: post
+            RestApiId: !Ref BlanketRunApi
+
+        OptionsShelterNeeds:
+          Type: Api
+          Properties:
+            Path: /shelters/needs
+            Method: options
+            RestApiId: !Ref BlanketRunApi
+
+        ListShelterMatches:
+          Type: Api
+          Properties:
+            Path: /shelters/matches
+            Method: get
+            RestApiId: !Ref BlanketRunApi
+
+        OptionsShelterMatches:
+          Type: Api
+          Properties:
+            Path: /shelters/matches
+            Method: options
+            RestApiId: !Ref BlanketRunApi
+
 Outputs:
   DonationsApiUrl:
     Description: Blanket Run donations API endpoint

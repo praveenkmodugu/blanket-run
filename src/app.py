@@ -610,6 +610,491 @@ def list_donations():
     })
 
 
+def _parse_nonnegative_quantity(value, field_name):
+    """Validate a non-negative whole-number shelter quantity."""
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        raise ValueError(f"{field_name} must be a whole number")
+
+    if isinstance(value, str) and not value.strip().isdigit():
+        raise ValueError(f"{field_name} must be a whole number")
+
+    quantity = int(value)
+
+    if quantity < 0 or quantity > 5000:
+        raise ValueError(f"{field_name} must be between 0 and 5000")
+
+    return quantity
+
+
+def create_shelter(event):
+    body = event.get("body") or ""
+
+    if event.get("isBase64Encoded") and body:
+        try:
+            body = base64.b64decode(body, validate=True).decode("utf-8")
+        except (binascii.Error, UnicodeDecodeError, TypeError, ValueError):
+            return make_response(400, {
+                "error": "Request body must contain valid Base64-encoded UTF-8"
+            })
+
+    try:
+        data = json.loads(body) if isinstance(body, str) else body
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return make_response(400, {
+            "error": "Request body must contain valid JSON"
+        })
+
+    if not isinstance(data, dict):
+        return make_response(400, {
+            "error": "Request body must be a JSON object"
+        })
+
+    name = data.get("name")
+
+    if not isinstance(name, str) or not name.strip():
+        return make_response(400, {"error": "name is required"})
+
+    name = name.strip()
+
+    if len(name) > 100:
+        return make_response(400, {"error": "name is too long"})
+
+    location = data.get("location")
+
+    if not isinstance(location, str) or not location.strip():
+        return make_response(400, {"error": "location is required"})
+
+    location = location.strip()
+
+    if len(location) > 100:
+        return make_response(400, {"error": "location is too long"})
+
+    try:
+        blankets_requested = _parse_nonnegative_quantity(
+            data.get("blankets_requested", 0),
+            "blankets_requested",
+        )
+        jackets_requested = _parse_nonnegative_quantity(
+            data.get("jackets_requested", 0),
+            "jackets_requested",
+        )
+    except ValueError as error:
+        return make_response(400, {"error": str(error)})
+
+    now = datetime.now(timezone.utc).isoformat()
+
+    shelter = {
+        "id": str(uuid.uuid4()),
+        "record_type": "shelter",
+        "name": name,
+        "location": location,
+        "blankets_requested": blankets_requested,
+        "blankets_reserved": 0,
+        "blankets_fulfilled": 0,
+        "jackets_requested": jackets_requested,
+        "jackets_reserved": 0,
+        "jackets_fulfilled": 0,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+    table.put_item(Item=shelter)
+
+    shelter["blankets_remaining"] = blankets_requested
+    shelter["jackets_remaining"] = jackets_requested
+
+    return make_response(201, {
+        "message": "Shelter registered successfully",
+        "shelter": shelter,
+    })
+
+
+def list_shelters():
+    scan_options = {"Limit": 100}
+    shelters = []
+
+    while True:
+        result = table.scan(**scan_options)
+
+        for item in result.get("Items", []):
+            if item.get("record_type") != "shelter":
+                continue
+
+            blankets_requested = int(item.get("blankets_requested", 0))
+            blankets_reserved = int(item.get("blankets_reserved", 0))
+            blankets_fulfilled = int(item.get("blankets_fulfilled", 0))
+
+            jackets_requested = int(item.get("jackets_requested", 0))
+            jackets_reserved = int(item.get("jackets_reserved", 0))
+            jackets_fulfilled = int(item.get("jackets_fulfilled", 0))
+
+            item["blankets_remaining"] = max(
+                0,
+                blankets_requested - blankets_reserved - blankets_fulfilled,
+            )
+
+            item["jackets_remaining"] = max(
+                0,
+                jackets_requested - jackets_reserved - jackets_fulfilled,
+            )
+
+            shelters.append(item)
+
+        last_evaluated_key = result.get("LastEvaluatedKey")
+
+        if not last_evaluated_key:
+            break
+
+        scan_options["ExclusiveStartKey"] = last_evaluated_key
+
+    shelters.sort(
+        key=lambda item: item.get("created_at", ""),
+        reverse=True,
+    )
+
+    return make_response(200, {
+        "count": len(shelters),
+        "shelters": shelters,
+    })
+
+
+
+def update_shelter_needs(event):
+    body = event.get("body") or ""
+
+    if event.get("isBase64Encoded") and body:
+        try:
+            body = base64.b64decode(body, validate=True).decode("utf-8")
+        except (binascii.Error, UnicodeDecodeError, TypeError, ValueError):
+            return make_response(400, {
+                "error": "Request body must contain valid Base64-encoded UTF-8"
+            })
+
+    try:
+        data = json.loads(body) if isinstance(body, str) else body
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return make_response(400, {
+            "error": "Request body must contain valid JSON"
+        })
+
+    if not isinstance(data, dict):
+        return make_response(400, {
+            "error": "Request body must be a JSON object"
+        })
+
+    shelter_id = data.get("shelter_id")
+
+    if not isinstance(shelter_id, str) or not shelter_id.strip():
+        return make_response(400, {
+            "error": "shelter_id is required"
+        })
+
+    shelter_id = shelter_id.strip()
+
+    requested_fields = (
+        "blankets_requested",
+        "jackets_requested",
+    )
+
+    supplied_fields = [
+        field for field in requested_fields if field in data
+    ]
+
+    if not supplied_fields:
+        return make_response(400, {
+            "error": "At least one requested quantity must be provided"
+        })
+
+    try:
+        new_quantities = {
+            field: _parse_nonnegative_quantity(data[field], field)
+            for field in supplied_fields
+        }
+    except ValueError as error:
+        return make_response(400, {"error": str(error)})
+
+    shelter_result = table.get_item(
+        Key={"id": shelter_id},
+        ConsistentRead=True,
+    )
+
+    shelter = shelter_result.get("Item")
+
+    if not shelter or shelter.get("record_type") != "shelter":
+        return make_response(404, {
+            "error": "Shelter not found"
+        })
+
+    expression_names = {
+        "#record_type": "record_type",
+        "#updated_at": "updated_at",
+    }
+
+    expression_values = {
+        ":record_type": "shelter",
+        ":updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+    update_parts = [
+        "#updated_at = :updated_at"
+    ]
+
+    condition_parts = [
+        "#record_type = :record_type"
+    ]
+
+    for requested_field, new_quantity in new_quantities.items():
+        prefix = requested_field.replace("_requested", "")
+
+        reserved_field = f"{prefix}_reserved"
+        fulfilled_field = f"{prefix}_fulfilled"
+
+        try:
+            stored_values = {
+                requested_field: Decimal(str(shelter.get(requested_field, 0))),
+                reserved_field: Decimal(str(shelter.get(reserved_field, 0))),
+                fulfilled_field: Decimal(str(shelter.get(fulfilled_field, 0))),
+            }
+
+            for field, value in stored_values.items():
+                if (
+                    not value.is_finite()
+                    or value != value.to_integral_value()
+                    or value < 0
+                ):
+                    raise ValueError(f"Invalid stored value: {field}")
+
+        except (ArithmeticError, TypeError, ValueError):
+            return make_response(500, {
+                "error": "Stored shelter quantities are invalid"
+            })
+
+        allocated_quantity = (
+            stored_values[reserved_field]
+            + stored_values[fulfilled_field]
+        )
+
+        if Decimal(new_quantity) < allocated_quantity:
+            return make_response(409, {
+                "error": (
+                    f"{requested_field} cannot be lower than "
+                    "the reserved and fulfilled quantities"
+                )
+            })
+
+        requested_name = f"#{requested_field}"
+        reserved_name = f"#{reserved_field}"
+        fulfilled_name = f"#{fulfilled_field}"
+
+        new_value_name = f":new_{requested_field}"
+        old_requested_name = f":old_{requested_field}"
+        old_reserved_name = f":old_{reserved_field}"
+        old_fulfilled_name = f":old_{fulfilled_field}"
+
+        expression_names[requested_name] = requested_field
+        expression_names[reserved_name] = reserved_field
+        expression_names[fulfilled_name] = fulfilled_field
+
+        expression_values[new_value_name] = new_quantity
+        expression_values[old_requested_name] = stored_values[requested_field]
+        expression_values[old_reserved_name] = stored_values[reserved_field]
+        expression_values[old_fulfilled_name] = stored_values[fulfilled_field]
+
+        update_parts.append(
+            f"{requested_name} = {new_value_name}"
+        )
+
+        condition_parts.extend([
+            f"{requested_name} = {old_requested_name}",
+            f"{reserved_name} = {old_reserved_name}",
+            f"{fulfilled_name} = {old_fulfilled_name}",
+        ])
+
+    try:
+        update_result = table.update_item(
+            Key={"id": shelter_id},
+            UpdateExpression="SET " + ", ".join(update_parts),
+            ConditionExpression=" AND ".join(condition_parts),
+            ExpressionAttributeNames=expression_names,
+            ExpressionAttributeValues=expression_values,
+            ReturnValues="ALL_NEW",
+        )
+
+    except botocore.exceptions.ClientError as error:
+        error_code = error.response.get("Error", {}).get("Code")
+
+        if error_code == "ConditionalCheckFailedException":
+            return make_response(409, {
+                "error": (
+                    "Shelter requirements or allocations changed. "
+                    "Refresh the shelter and try again."
+                )
+            })
+
+        raise
+
+    updated_shelter = update_result.get("Attributes", {})
+
+    for prefix in ("blankets", "jackets"):
+        requested = int(updated_shelter.get(f"{prefix}_requested", 0))
+        reserved = int(updated_shelter.get(f"{prefix}_reserved", 0))
+        fulfilled = int(updated_shelter.get(f"{prefix}_fulfilled", 0))
+
+        updated_shelter[f"{prefix}_remaining"] = (
+            requested - reserved - fulfilled
+        )
+
+    return make_response(200, {
+        "message": "Shelter needs updated successfully",
+        "shelter": updated_shelter,
+    })
+
+
+def list_shelter_matches():
+    """Match shelter requirements with stock in the same locality."""
+    scan_options = {"Limit": 100}
+    shelters = []
+    collection_points = []
+
+    # Retrieve both record types, following database pagination.
+    while True:
+        result = table.scan(**scan_options)
+
+        for item in result.get("Items", []):
+            if item.get("record_type") == "shelter":
+                shelters.append(item)
+
+            elif item.get("record_type") == "collection_point":
+                collection_points.append(item)
+
+        last_evaluated_key = result.get("LastEvaluatedKey")
+
+        if not last_evaluated_key:
+            break
+
+        scan_options["ExclusiveStartKey"] = last_evaluated_key
+
+    def normalize_locality(location):
+        if not isinstance(location, str):
+            return ""
+
+        locality = location.split(",", 1)[0]
+        return " ".join(locality.casefold().split())
+
+    # Group collection points by their locality.
+    inventory_by_locality = {}
+
+    for point in collection_points:
+        locality = normalize_locality(point.get("location"))
+
+        if not locality:
+            continue
+
+        inventory_by_locality.setdefault(locality, []).append(point)
+
+    matches = []
+
+    for shelter in shelters:
+        locality = normalize_locality(shelter.get("location"))
+
+        matching_points = inventory_by_locality.get(locality, [])
+
+        blankets_requested = int(
+            shelter.get("blankets_requested", 0)
+        )
+        blankets_reserved = int(
+            shelter.get("blankets_reserved", 0)
+        )
+        blankets_fulfilled = int(
+            shelter.get("blankets_fulfilled", 0)
+        )
+
+        jackets_requested = int(
+            shelter.get("jackets_requested", 0)
+        )
+        jackets_reserved = int(
+            shelter.get("jackets_reserved", 0)
+        )
+        jackets_fulfilled = int(
+            shelter.get("jackets_fulfilled", 0)
+        )
+
+        blankets_remaining = (
+            blankets_requested - blankets_reserved - blankets_fulfilled
+        )
+
+        jackets_remaining = (
+            jackets_requested - jackets_reserved - jackets_fulfilled
+        )
+
+        blankets_on_hand = sum(
+            int(point.get("blankets_available", 0))
+            for point in matching_points
+        )
+
+        jackets_on_hand = sum(
+            int(point.get("jackets_available", 0))
+            for point in matching_points
+        )
+
+        matches.append({
+            "shelter_id": shelter["id"],
+            "shelter_name": shelter.get("name", ""),
+            "location": shelter.get("location", ""),
+            "matching_collection_points": [
+                {
+                    "id": point["id"],
+                    "name": point.get("name", ""),
+                    "location": point.get("location", ""),
+                    "blankets_available": int(
+                        point.get("blankets_available", 0)
+                    ),
+                    "jackets_available": int(
+                        point.get("jackets_available", 0)
+                    ),
+                }
+                for point in matching_points
+            ],
+            "blankets": {
+                "remaining_need": blankets_remaining,
+                "stock_on_hand": blankets_on_hand,
+                "potential_coverage": min(
+                    blankets_remaining,
+                    blankets_on_hand,
+                ),
+                "shortfall": max(
+                    0,
+                    blankets_remaining - blankets_on_hand,
+                ),
+            },
+            "jackets": {
+                "remaining_need": jackets_remaining,
+                "stock_on_hand": jackets_on_hand,
+                "potential_coverage": min(
+                    jackets_remaining,
+                    jackets_on_hand,
+                ),
+                "shortfall": max(
+                    0,
+                    jackets_remaining - jackets_on_hand,
+                ),
+            },
+        })
+
+    matches.sort(key=lambda item: item["shelter_name"].casefold())
+
+    return make_response(200, {
+        "count": len(matches),
+        "matching_basis": "normalized locality name",
+        "matches": matches,
+    })
+
+
+
+
+
+
+
 
 def handler(event, context):
     method = event.get("httpMethod")
@@ -648,6 +1133,33 @@ def handler(event, context):
         if path == "/donations/collect":
             if method == "POST":
                 return complete_pickup(event)
+
+            return make_response(405, {
+                "error": "Method not allowed"
+            })
+
+        if path == "/shelters/needs":
+            if method == "POST":
+                return update_shelter_needs(event)
+
+            return make_response(405, {
+                "error": "Method not allowed"
+            })
+
+        if path == "/shelters/matches":
+            if method == "GET":
+                return list_shelter_matches()
+
+            return make_response(405, {
+                "error": "Method not allowed"
+            })
+
+        if path == "/shelters":
+            if method == "POST":
+                return create_shelter(event)
+
+            if method == "GET":
+                return list_shelters()
 
             return make_response(405, {
                 "error": "Method not allowed"

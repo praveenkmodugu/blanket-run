@@ -14,6 +14,9 @@ API_ROUTES = {
     "/api/donations/collect": "/donations/collect",
     "/api/collection-points": "/collection-points",
     "/api/collection-points/inventory": "/collection-points/inventory",
+    "/api/shelters": "/shelters",
+    "/api/shelters/needs": "/shelters/needs",
+    "/api/shelters/matches": "/shelters/matches",
 }
 
 
