@@ -182,9 +182,140 @@
 
                 <p id="form-message" role="status" aria-live="polite"></p>
             </form>
+
+        </section>
+
+        <!-- COLLECTION POINTS AND INVENTORY -->
+        <section class="collection-section" id="collection-points">
+
+            <div class="section-heading">
+                <span class="eyebrow">COMMUNITY COLLECTION NETWORK</span>
+                <h2>Where warmth is stored.</h2>
+                <p>
+                    Manage collection points and keep track of blankets
+                    and jackets available in each location.
+                </p>
+            </div>
+
+            <div class="collection-management-grid">
+
+                <!-- Register a collection point -->
+                <form id="collection-point-form" class="donation-form">
+
+                    <div class="form-heading">
+                        <h3>Register a collection point</h3>
+                        <p>Add a location where donations can be collected.</p>
+                    </div>
+
+                    <label for="collection-point-name">Collection point name</label>
+                    <input
+                        type="text"
+                        id="collection-point-name"
+                        name="name"
+                        maxlength="100"
+                        placeholder="e.g. Guntur Community Center"
+                        required
+                    >
+
+                    <label for="collection-point-location">Location</label>
+                    <input
+                        type="text"
+                        id="collection-point-location"
+                        name="location"
+                        maxlength="100"
+                        placeholder="e.g. Guntur, Andhra Pradesh"
+                        required
+                    >
+
+                    <button type="submit" id="collection-point-submit"
+                        class="primary-button">
+                        Register collection point
+                    </button>
+
+                    <p id="collection-point-message"
+                        role="status"
+                        aria-live="polite"></p>
+
+                </form>
+
+                <!-- Receive inventory -->
+                <form id="inventory-form" class="donation-form">
+
+                    <div class="form-heading">
+                        <h3>Receive inventory</h3>
+                        <p>Add donated blankets or jackets to a collection point.</p>
+                    </div>
+
+                    <label for="inventory-collection-point">
+                        Select collection point
+                    </label>
+                    <select
+                        id="inventory-collection-point"
+                        name="collection_point_id"
+                        required
+                    >
+                        <option value="">Loading collection points...</option>
+                    </select>
+
+                    <label for="inventory-item-type">Item type</label>
+                    <select id="inventory-item-type" name="item_type" required>
+                        <option value="blanket">Blanket</option>
+                        <option value="jacket">Jacket</option>
+                    </select>
+
+                    <label for="inventory-quantity">Quantity received</label>
+                    <input
+                        type="number"
+                        id="inventory-quantity"
+                        name="quantity"
+                        min="1"
+                        max="500"
+                        value="1"
+                        required
+                    >
+
+                    <button type="submit" id="inventory-submit"
+                        class="primary-button">
+                        Add to inventory
+                    </button>
+
+                    <p id="inventory-message"
+                        role="status"
+                        aria-live="polite"></p>
+
+                </form>
+
+            </div>
+
+            <!-- Collection point listing -->
+            <div class="collection-list-section">
+
+                <div class="donation-toolbar">
+                    <span id="collection-point-count">
+                        Loading collection points...
+                    </span>
+
+                    <button
+                        id="refresh-collection-points"
+                        class="refresh-button"
+                        type="button"
+                    >
+                        Refresh list ↻
+                    </button>
+                </div>
+
+                <div id="collection-point-list" class="donation-grid">
+                    <p class="loading-message">
+                        Loading collection points...
+                    </p>
+                </div>
+
+            </div>
+
         </section>
 
         <section class="donations-section" id="donations">
+
             <div class="section-heading">
                 <span class="eyebrow">COMMUNITY CONTRIBUTIONS</span>
                 <h2>Warmth being shared.</h2>

@@ -9,6 +9,8 @@ from decimal import Decimal
 
 import boto3
 
+import botocore
+
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
@@ -31,6 +33,9 @@ else:
 
 dynamodb = boto3.resource("dynamodb", **db_options)
 table = dynamodb.Table(TABLE_NAME)
+
+# Use a low-level client for transactions with DynamoDB AttributeValue data.
+dynamodb_client = boto3.client("dynamodb", **db_options)
 
 
 def json_default(value):
@@ -110,6 +115,7 @@ def create_donation(event):
 
     donation = {
         "id": str(uuid.uuid4()),
+        "record_type": "donation",
         "item_type": item_type,
         "quantity": quantity,
         "location": location,
@@ -129,6 +135,253 @@ def create_donation(event):
     })
 
 
+def create_collection_point(event):
+    body = event.get("body") or ""
+
+    if event.get("isBase64Encoded") and body:
+        try:
+            body = base64.b64decode(body, validate=True).decode("utf-8")
+        except (binascii.Error, UnicodeDecodeError, TypeError, ValueError):
+            return make_response(400, {
+                "error": "Request body must contain valid Base64-encoded UTF-8"
+            })
+
+    try:
+        data = json.loads(body) if isinstance(body, str) else body
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return make_response(400, {
+            "error": "Request body must contain valid JSON"
+        })
+
+    if not isinstance(data, dict):
+        return make_response(400, {
+            "error": "Request body must be a JSON object"
+        })
+
+    name = data.get("name")
+
+    if not isinstance(name, str) or not name.strip():
+        return make_response(400, {"error": "name is required"})
+
+    name = name.strip()
+
+    if len(name) > 100:
+        return make_response(400, {"error": "name is too long"})
+
+    location = data.get("location")
+
+    if not isinstance(location, str) or not location.strip():
+        return make_response(400, {"error": "location is required"})
+
+    location = location.strip()
+
+    if len(location) > 100:
+        return make_response(400, {"error": "location is too long"})
+
+    collection_point = {
+        "id": str(uuid.uuid4()),
+        "record_type": "collection_point",
+        "name": name,
+        "location": location,
+        "blankets_available": 0,
+        "jackets_available": 0,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+}
+
+    table.put_item(Item=collection_point)
+
+    return make_response(201, {
+        "message": "Collection point registered successfully",
+        "collection_point": collection_point,
+    })
+
+def receive_inventory(event):
+    body = event.get("body") or ""
+
+    try:
+        data = json.loads(body) if isinstance(body, str) else body
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return make_response(400, {
+            "error": "Request body must contain valid JSON"
+        })
+
+    if not isinstance(data, dict):
+        return make_response(400, {
+            "error": "Request body must be a JSON object"
+        })
+
+    collection_point_id = data.get("collection_point_id")
+
+    if not isinstance(collection_point_id, str) or not collection_point_id.strip():
+        return make_response(400, {
+            "error": "collection_point_id is required"
+        })
+
+    collection_point_id = collection_point_id.strip()
+
+    item_type = str(data.get("item_type", "")).strip().lower()
+
+    if item_type not in ("blanket", "jacket"):
+        return make_response(400, {
+            "error": "item_type must be blanket or jacket"
+        })
+
+    quantity = data.get("quantity")
+
+    if isinstance(quantity, bool) or not isinstance(quantity, (int, str)):
+        return make_response(400, {
+            "error": "quantity must be a whole number"
+        })
+
+    if isinstance(quantity, str) and not quantity.strip().isdigit():
+        return make_response(400, {
+            "error": "quantity must be a whole number"
+        })
+
+    quantity = int(quantity)
+
+    if quantity < 1 or quantity > 500:
+        return make_response(400, {
+            "error": "quantity must be between 1 and 500"
+        })
+
+    inventory_field = (
+        "blankets_available"
+        if item_type == "blanket"
+        else "jackets_available"
+    )
+
+    # Read the latest inventory before updating it.
+    point_result = table.get_item(
+        Key={"id": collection_point_id},
+        ConsistentRead=True,
+    )
+
+    collection_point = point_result.get("Item")
+
+    if (
+        not collection_point
+        or collection_point.get("record_type") != "collection_point"
+    ):
+        return make_response(404, {
+            "error": "Collection point not found"
+        })
+
+    current_value = collection_point.get(inventory_field, 0)
+
+    try:
+        current_quantity = int(current_value)
+
+        if (
+            Decimal(str(current_value)) != Decimal(current_quantity)
+            or current_quantity < 0
+        ):
+            raise ValueError("Invalid inventory quantity")
+
+    except (ValueError, TypeError, ArithmeticError):
+        return make_response(500, {
+            "error": "Stored inventory quantity is invalid"
+        })
+
+    new_quantity = current_quantity + quantity
+
+    if inventory_field in collection_point:
+        inventory_condition = (
+            "#inventory = :old_quantity AND #type = :type"
+        )
+        inventory_values = {
+            ":new_quantity": {"N": str(new_quantity)},
+            ":old_quantity": {"N": str(current_quantity)},
+            ":type": {"S": "collection_point"},
+        }
+    else:
+        inventory_condition = (
+            "attribute_not_exists(#inventory) AND #type = :type"
+        )
+        inventory_values = {
+            ":new_quantity": {"N": str(new_quantity)},
+            ":type": {"S": "collection_point"},
+        }
+
+    receipt = {
+        "id": str(uuid.uuid4()),
+        "record_type": "inventory_receipt",
+        "collection_point_id": collection_point_id,
+        "item_type": item_type,
+        "quantity": quantity,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+    logger.info(
+        "SDK versions: boto3=%s botocore=%s",
+        boto3.__version__,
+        botocore.__version__,
+    )
+
+    logger.info(
+        "Inventory transaction debug: table=%s endpoint=%s key=%s schema=%s",
+        TABLE_NAME,
+        table.meta.client.meta.endpoint_url,
+        {"id": collection_point_id},
+        table.meta.client.describe_table(
+            TableName=TABLE_NAME
+        )["Table"]["KeySchema"],
+    )
+
+    logger.info(
+        "Inventory update inputs: %s",
+        json.dumps({
+            "table": TABLE_NAME,
+            "collection_point_id": collection_point_id,
+            "inventory_field": inventory_field,
+            "current_quantity": current_quantity,
+            "new_quantity": new_quantity,
+            "condition": inventory_condition,
+            "values": inventory_values,
+            "receipt_id": receipt["id"],
+        }, default=str),
+    )
+
+    dynamodb_client.transact_write_items(
+        TransactItems=[
+                        {
+                "Update": {
+                    "TableName": TABLE_NAME,
+                    "Key": {
+                        "id": {"S": collection_point_id}
+                    },
+                    "UpdateExpression": "SET #inventory = :new_quantity",
+                    "ConditionExpression": inventory_condition,
+                    "ExpressionAttributeNames": {
+                        "#inventory": inventory_field,
+                        "#type": "record_type",
+                    },
+                    "ExpressionAttributeValues": inventory_values,
+                }
+            },
+            {
+                "Put": {
+                    "TableName": TABLE_NAME,
+                    "Item": {
+                        "id": {"S": receipt["id"]},
+                        "record_type": {"S": "inventory_receipt"},
+                        "collection_point_id": {"S": collection_point_id},
+                        "item_type": {"S": item_type},
+                        "quantity": {"N": str(quantity)},
+                        "created_at": {"S": receipt["created_at"]},
+                    },
+                    "ConditionExpression": "attribute_not_exists(id)",
+                }
+            },
+        ]
+    )
+
+    return make_response(201, {
+        "message": "Inventory received successfully",
+        "inventory_receipt": receipt,
+    })
+
+
 
 def list_donations():
     scan_options = {"Limit": 100}
@@ -137,7 +390,10 @@ def list_donations():
     while True:
         result = table.scan(**scan_options)
 
-        donations.extend(result.get("Items", []))
+        for item in result.get("Items", []):
+            # Support older donations without a record_type field.
+            if item.get("record_type", "donation") == "donation":
+                donations.append(item)
 
         last_evaluated_key = result.get("LastEvaluatedKey")
 
@@ -161,24 +417,101 @@ def list_donations():
 def handler(event, context):
     method = event.get("httpMethod")
 
-    # Also support HTTP API-style events.
     if not method:
         method = event.get("requestContext", {}).get("http", {}).get("method")
 
     method = (method or "").upper()
 
+    path = (
+        event.get("path")
+        or event.get("rawPath")
+        or event.get("requestContext", {}).get("path")
+        or event.get("requestContext", {}).get("http", {}).get("path")
+        or "/donations"
+    )
+
+    # Handle API Gateway stage-prefixed paths.
+    if path.startswith("/Prod/"):
+        path = path[len("/Prod"):]
+
+    path = path.rstrip("/") or "/"
+
     try:
         if method == "OPTIONS":
             return make_response(200, {"message": "OK"})
 
-        if method == "POST":
-            return create_donation(event)
+        if path == "/donations":
+            if method == "POST":
+                return create_donation(event)
 
-        if method == "GET":
-            return list_donations()
+            if method == "GET":
+                return list_donations()
 
-        return make_response(405, {"error": "Method not allowed"})
+            return make_response(405, {"error": "Method not allowed"})
 
-    except Exception:
-        logger.exception("Donation API request failed")
+        if path == "/collection-points/inventory":
+            if method == "POST":
+                return receive_inventory(event)
+
+            return make_response(405, {
+                "error": "Method not allowed"
+            })
+
+        if path == "/collection-points":
+            if method == "POST":
+                return create_collection_point(event)
+
+            if method == "GET":
+                return list_collection_points()
+
+            return make_response(405, {"error": "Method not allowed"})
+
+        return make_response(404, {"error": "Endpoint not found"})
+
+    except Exception as error:
+        logger.exception("API request failed")
+
+        error_response = getattr(error, "response", {})
+        if error_response:
+            logger.error(
+                "Database error details: %s",
+                json.dumps({
+                    "error": error_response.get("Error"),
+                    "cancellation_reasons": error_response.get(
+                        "CancellationReasons"
+                    ),
+                }, default=str)
+            )
+
         return make_response(500, {"error": "Internal server error"})
+
+
+def list_collection_points():
+    scan_options = {"Limit": 100}
+    collection_points = []
+
+    while True:
+        result = table.scan(**scan_options)
+
+        for item in result.get("Items", []):
+            if item.get("record_type") == "collection_point":
+                item.setdefault("blankets_available", 0)
+                item.setdefault("jackets_available", 0)
+                collection_points.append(item)
+
+        last_evaluated_key = result.get("LastEvaluatedKey")
+
+        if not last_evaluated_key:
+            break
+
+        scan_options["ExclusiveStartKey"] = last_evaluated_key
+
+    collection_points.sort(
+        key=lambda item: item.get("created_at", ""),
+        reverse=True,
+    )
+
+    return make_response(200, {
+        "count": len(collection_points),
+        "collection_points": collection_points,
+    })

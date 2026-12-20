@@ -20,9 +20,15 @@ class DonationAPITests(unittest.TestCase):
         self.mock_table = self.table_patcher.start()
         self.addCleanup(self.table_patcher.stop)
 
-    def make_event(self, method, body=None):
+        # Replace the real low-level DynamoDB client with a mock.
+        self.client_patcher = patch.object(app, "dynamodb_client")
+        self.mock_dynamodb_client = self.client_patcher.start()
+        self.addCleanup(self.client_patcher.stop)
+
+    def make_event(self, method, body=None, path="/donations"):
         return {
             "httpMethod": method,
+            "path": path,
             "body": json.dumps(body) if body is not None else None,
         }
 
@@ -208,8 +214,143 @@ class DonationAPITests(unittest.TestCase):
             {"id": "DONATION-1"}
         )
 
+    def test_valid_collection_point_is_registered(self):
+        event = self.make_event("POST", {
+            "name": "Guntur Community Center",
+            "location": "Guntur",
+        }, path="/collection-points")
+
+        response = app.handler(event, None)
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 201)
+        self.assertEqual(
+            result["message"],
+            "Collection point registered successfully"
+        )
+
+        self.mock_table.put_item.assert_called_once()
+
+        saved_item = self.mock_table.put_item.call_args.kwargs["Item"]
+
+        self.assertEqual(saved_item["record_type"], "collection_point")
+        self.assertEqual(saved_item["name"], "Guntur Community Center")
+        self.assertEqual(saved_item["location"], "Guntur")
+        self.assertIn("id", saved_item)
+        self.assertIn("created_at", saved_item)
+        self.assertEqual(saved_item["blankets_available"], 0)
+        self.assertEqual(saved_item["jackets_available"], 0)
+
+    def test_collection_point_without_name_is_rejected(self):
+        event = self.make_event("POST", {
+            "location": "Guntur",
+        }, path="/collection-points")
+
+        response = app.handler(event, None)
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 400)
+        self.assertEqual(result["error"], "name is required")
+        self.mock_table.put_item.assert_not_called()
+
+    def test_collection_points_can_be_retrieved(self):
+        self.mock_table.scan.return_value = {
+            "Items": [
+                {
+                    "id": "CP-1",
+                    "record_type": "collection_point",
+                    "name": "Guntur Community Center",
+                    "location": "Guntur",
+                    "created_at": "2026-12-19T10:00:00+00:00",
+                }
+            ]
+        }
+
+        event = self.make_event(
+            "GET",
+            path="/collection-points"
+        )
+
+        response = app.handler(event, None)
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 200)
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(
+            result["collection_points"][0]["name"],
+            "Guntur Community Center"
+        )
+        self.assertEqual(
+            result["collection_points"][0]["blankets_available"], 0
+        )
+        self.assertEqual(
+            result["collection_points"][0]["jackets_available"], 0
+        )
+
+    def test_donation_listing_excludes_other_record_types(self):
+        self.mock_table.scan.return_value = {
+            "Items": [
+                {
+                    "id": "DONATION-1",
+                    "item_type": "blanket",
+                    "quantity": 2,
+                    "created_at": "2026-12-19T10:00:00+00:00",
+                },
+                {
+                    "id": "CP-1",
+                    "record_type": "collection_point",
+                    "name": "Guntur Community Center",
+                    "location": "Guntur",
+                    "created_at": "2026-12-19T11:00:00+00:00",
+                },
+            ]
+        }
+
+        response = app.handler(self.make_event("GET"), None)
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 200)
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(result["donations"][0]["id"], "DONATION-1")
 
 
+    def test_inventory_can_be_received_at_collection_point(self):
+        event = self.make_event("POST", {
+            "collection_point_id": "CP-1",
+            "item_type": "blanket",
+            "quantity": 5,
+        }, path="/collection-points/inventory")
+
+        self.mock_table.get_item.return_value = {
+            "Item": {
+                "id": "CP-1",
+                "record_type": "collection_point",
+            }
+        }
+
+        response = app.handler(event, None)
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 201)
+        self.assertEqual(
+            result["message"],
+            "Inventory received successfully"
+        )
+
+        transaction = self.mock_dynamodb_client.transact_write_items
+
+        transaction.assert_called_once()
+
+        self.mock_table.get_item.assert_called_once_with(
+            Key={"id": "CP-1"},
+            ConsistentRead=True,
+        )
+
+        operations = transaction.call_args.kwargs["TransactItems"]
+
+        self.assertEqual(len(operations), 2)
+        self.assertIn("Update", operations[0])
+        self.assertIn("Put", operations[1])
 
 if __name__ == "__main__":
     unittest.main()

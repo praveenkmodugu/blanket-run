@@ -3,22 +3,32 @@
 
 **A little warmth goes a long way.**
 
-Blanket Run is a winter donation coordination system that helps people share available blankets and jackets with their local community.
+Blanket Run is a winter donation coordination platform that helps communities organize blanket and jacket donations, manage collection-point inventory, and make available supplies easier to discover.
 
 ## The Problem
 
-During winter, many people need warm clothing. Others may have unused blankets and jackets in good condition but lack a simple way to share them.
+During winter, shelters and vulnerable communities need warm clothing. Meanwhile, people may have unused blankets and jackets but lack an effective way to coordinate their distribution.
 
-Blanket Run provides a platform to register and discover available winter donations.
+Blanket Run aims to connect community contributions with organized collection and inventory management.
 
 ## Features
 
+### Donations
 - Register blanket and jacket donations.
-- Specify quantity, location, and condition.
-- Add optional notes.
+- Specify quantity, location, condition and optional notes.
 - Browse community donations.
 - View donation statistics.
-- Refresh the donation list.
+
+### Collection Points
+- Register collection points with names and locations.
+- Browse registered collection points.
+- View available blankets and jackets at each location.
+
+### Inventory Management
+- Receive blankets and jackets at collection points.
+- Validate item types and quantities.
+- Record inventory receipts.
+- Update stock using conditional database transactions.
 
 ## Technology Stack
 
@@ -27,39 +37,16 @@ Blanket Run provides a platform to register and discover available winter donati
 | Frontend | HTML, CSS, JavaScript |
 | Backend | Python 3.13, AWS Lambda |
 | API | AWS SAM, API Gateway |
-| Database | DynamoDB-compatible database |
-| Local development | ExtendDB, Docker, GitHub Codespaces |
+| Database | DynamoDB-compatible ExtendDB |
+| Local development | Docker, GitHub Codespaces |
 
 ## How It Works
 
-1. A donor submits a donation through the website.
-2. The frontend sends a request to the backend API.
-3. The Python Lambda function validates the information.
-4. The donation is stored in the database.
-5. The website retrieves and displays community donations.
-
-## Local Development in GitHub Codespaces
-
-The local development server (`dev_server.py`) serves the frontend and proxies `/api/donations` requests to the local AWS SAM backend.
-
-Start the backend in one terminal:
-
-```bash
-sam local start-api \
-  --docker-network blanket-run-network \
-  --env-vars env.local.json \
-  --region ap-south-1
-```
-
-Start the frontend and API proxy in a second terminal:
-
-```bash
-python3 dev_server.py
-```
-
-Open the forwarded port `8080` in GitHub Codespaces to access the application.
-
-The ExtendDB database must also be running for donation operations to work.
+1. A donor registers available blankets or jackets.
+2. Collection points are registered with their locations.
+3. Received items are added to collection-point inventory.
+4. The backend validates requests and stores records.
+5. The website retrieves and displays donations and available inventory.
 
 ## API Endpoints
 
@@ -67,46 +54,77 @@ The ExtendDB database must also be running for donation operations to work.
 |---|---|---|
 | GET | `/donations` | Retrieve donations |
 | POST | `/donations` | Register a donation |
-| OPTIONS | `/donations` | Handle CORS preflight requests |
+| GET | `/collection-points` | List collection points |
+| POST | `/collection-points` | Register a collection point |
+| POST | `/collection-points/inventory` | Receive inventory |
 
-## Project Structure
+## Local Development
 
-```text
-blanket-run/
-├── dev_server.py
-├── frontend/
-│   ├── index.html
-│   ├── style.css
-│   └── app.js
-├── src/
-│   ├── app.py
-│   └── requirements.txt
-├── template.yaml
-├── requirements.txt
-├── .gitignore
-└── README.md
+The project runs locally in GitHub Codespaces using AWS SAM, Docker and ExtendDB.
+
+### 1. Activate the Python environment
+
+```bash
+source .venv/bin/activate
+```
+
+### 2. Build the Lambda application
+
+```bash
+sam build --use-container --template-file template.yaml
+```
+
+### 3. Start the backend
+
+Ensure the ExtendDB container is running on `blanket-run-network`.
+
+```bash
+sam local start-api \
+  --template .aws-sam/build/template.yaml \
+  --docker-network blanket-run-network \
+  --env-vars env.local.json \
+  --region ap-south-1
+```
+
+### 4. Start the frontend and API proxy
+
+In a second terminal:
+
+```bash
+python3 dev_server.py
+```
+
+Open the forwarded port `8080` in GitHub Codespaces.
+
+### 5. Run automated tests
+
+```bash
+python3 -m unittest discover -s tests -v
 ```
 
 ## Current Status
 
-- Frontend implemented.
-- Donation registration working.
-- Donation retrieval working.
-- Local database integration tested.
+- Donation registration and retrieval implemented.
+- Donation statistics displayed in the frontend.
+- Collection-point registration and retrieval implemented.
+- Inventory receiving implemented.
+- Frontend connected to collection-point and inventory APIs.
+- Conditional inventory updates and transactional receipts implemented.
+- Local database integration verified.
 - Browser-to-backend communication verified.
-- AWS SAM template validation passed.
-- SAM container build passed.
-- GitHub repository updated.
+- Automated backend tests passing.
+- SAM container build successful.
 
-**Note:** AWS cloud deployment has not yet been performed. The current verified implementation runs locally in GitHub Codespaces.
+**Deployment note:** The currently verified implementation runs locally in GitHub Codespaces. AWS cloud deployment has not yet been performed.
 
 ## Future Improvements
 
-- Donor authentication.
-- Donation collection and fulfilment workflow.
-- Donation moderation.
-- Improved API security.
-- Automated testing.
+- Shelter needs and requests.
+- Volunteer pickup coordination.
+- Inventory reservation and fulfilment.
+- Delivery tracking.
+- Authentication and authorization.
+- Moderation and improved API security.
 - AWS deployment and monitoring.
 
 ## Repository

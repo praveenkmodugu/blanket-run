@@ -4,6 +4,27 @@
 // Use the same-origin development proxy for API requests.
 const DONATIONS_URL = "/api/donations";
 
+// Collection point and inventory API endpoints.
+const COLLECTION_POINTS_URL = "/api/collection-points";
+const INVENTORY_URL = "/api/collection-points/inventory";
+
+// Collection point form elements.
+const collectionPointForm = document.getElementById("collection-point-form");
+const collectionPointSubmit = document.getElementById("collection-point-submit");
+const collectionPointMessage = document.getElementById("collection-point-message");
+
+// Inventory form elements.
+const inventoryForm = document.getElementById("inventory-form");
+const inventorySubmit = document.getElementById("inventory-submit");
+const inventoryMessage = document.getElementById("inventory-message");
+const inventoryCollectionPoint = document.getElementById("inventory-collection-point");
+
+// Collection point listing elements.
+const collectionPointCount = document.getElementById("collection-point-count");
+const collectionPointList = document.getElementById("collection-point-list");
+const refreshCollectionPointsButton =
+    document.getElementById("refresh-collection-points");
+
 const form = document.getElementById("donation-form");
 const submitButton = document.getElementById("submit-button");
 const formMessage = document.getElementById("form-message");
@@ -144,6 +165,271 @@ async function loadDonations() {
 }
 
 
+
+// Create a collection point card safely using textContent.
+function createCollectionPointCard(point) {
+    const card = document.createElement("article");
+    card.className = "donation-card";
+
+    const tag = document.createElement("span");
+    tag.className = "donation-tag";
+    tag.textContent = "Collection point";
+
+    const title = document.createElement("h3");
+    title.textContent = point.name || "Unnamed collection point";
+
+    const location = document.createElement("p");
+    location.textContent = `Location: ${point.location || "Not provided"}`;
+
+    const blankets = document.createElement("p");
+    blankets.textContent =
+        `Blankets available: ${Number(point.blankets_available) || 0}`;
+
+    const jackets = document.createElement("p");
+    jackets.textContent =
+        `Jackets available: ${Number(point.jackets_available) || 0}`;
+
+    card.append(tag, title, location, blankets, jackets);
+
+    return card;
+}
+
+
+// Load collection points and update the page.
+async function loadCollectionPoints() {
+    collectionPointList.replaceChildren();
+
+    const loadingMessage = document.createElement("p");
+    loadingMessage.className = "loading-message";
+    loadingMessage.textContent = "Loading collection points...";
+    collectionPointList.appendChild(loadingMessage);
+
+    try {
+        const response = await fetch(COLLECTION_POINTS_URL);
+
+        if (!response.ok) {
+            throw new Error(`Server returned status ${response.status}`);
+        }
+
+        const data = await response.json();
+
+        const points = Array.isArray(data.collection_points)
+            ? data.collection_points
+            : [];
+
+        collectionPointCount.textContent =
+            `${points.length} collection point${points.length === 1 ? "" : "s"} registered`;
+
+        // Preserve the currently selected collection point when refreshing.
+        const previousSelection = inventoryCollectionPoint.value;
+
+        inventoryCollectionPoint.replaceChildren();
+
+        const placeholder = document.createElement("option");
+        placeholder.value = "";
+        placeholder.textContent = points.length
+            ? "Choose a collection point"
+            : "No collection points available";
+
+        inventoryCollectionPoint.appendChild(placeholder);
+
+        points.forEach(point => {
+            const option = document.createElement("option");
+            option.value = point.id;
+            option.textContent = `${point.name} — ${point.location}`;
+            inventoryCollectionPoint.appendChild(option);
+        });
+
+        // Restore the selection if that collection point still exists.
+        if (points.some(point => point.id === previousSelection)) {
+            inventoryCollectionPoint.value = previousSelection;
+        }
+
+        collectionPointList.replaceChildren();
+
+        if (points.length === 0) {
+            const emptyMessage = document.createElement("p");
+            emptyMessage.className = "empty-message";
+            emptyMessage.textContent =
+                "No collection points yet. Register the first one above.";
+
+            collectionPointList.appendChild(emptyMessage);
+            return;
+        }
+
+        points.forEach(point => {
+            collectionPointList.appendChild(
+                createCollectionPointCard(point)
+            );
+        });
+
+    } catch (error) {
+        console.error("Unable to load collection points:", error);
+
+        collectionPointList.replaceChildren();
+
+        const errorMessage = document.createElement("p");
+        errorMessage.className = "empty-message";
+        errorMessage.textContent =
+            "We couldn't load collection points. Please try refreshing.";
+
+        collectionPointList.appendChild(errorMessage);
+        collectionPointCount.textContent =
+            "Unable to load collection points";
+
+        inventoryCollectionPoint.replaceChildren();
+
+        const option = document.createElement("option");
+        option.value = "";
+        option.textContent = "Unable to load collection points";
+        inventoryCollectionPoint.appendChild(option);
+    }
+}
+
+
+// Register a new collection point.
+collectionPointForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    const formData = new FormData(collectionPointForm);
+
+    const collectionPoint = {
+        name: String(formData.get("name") || "").trim(),
+        location: String(formData.get("location") || "").trim()
+    };
+
+    if (!collectionPoint.name || !collectionPoint.location) {
+        collectionPointMessage.textContent =
+            "Please enter both the name and location.";
+        collectionPointMessage.style.color = "#b42318";
+        return;
+    }
+
+    collectionPointSubmit.disabled = true;
+    collectionPointSubmit.textContent = "Registering...";
+
+    collectionPointMessage.textContent =
+        "Registering collection point...";
+    collectionPointMessage.style.color = "#285748";
+
+    try {
+        const response = await fetch(COLLECTION_POINTS_URL, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify(collectionPoint)
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                result.error || "Unable to register collection point."
+            );
+        }
+
+        collectionPointForm.reset();
+
+        collectionPointMessage.textContent =
+            "Collection point registered successfully!";
+
+        collectionPointMessage.style.color = "#285748";
+
+        await loadCollectionPoints();
+
+    } catch (error) {
+        console.error("Collection point registration failed:", error);
+
+        collectionPointMessage.textContent =
+            error.message || "Something went wrong. Please try again.";
+
+        collectionPointMessage.style.color = "#b42318";
+
+    } finally {
+        collectionPointSubmit.disabled = false;
+        collectionPointSubmit.textContent = "Register collection point";
+    }
+});
+
+
+// Receive inventory at a collection point.
+inventoryForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    const formData = new FormData(inventoryForm);
+
+    const inventory = {
+        collection_point_id: String(
+            formData.get("collection_point_id") || ""
+        ).trim(),
+        item_type: String(formData.get("item_type") || "").trim(),
+        quantity: Number(formData.get("quantity"))
+    };
+
+    if (
+        !inventory.collection_point_id ||
+        !["blanket", "jacket"].includes(inventory.item_type) ||
+        !Number.isInteger(inventory.quantity) ||
+        inventory.quantity < 1 ||
+        inventory.quantity > 500
+    ) {
+        inventoryMessage.textContent =
+            "Please check the collection point, item type and quantity.";
+        inventoryMessage.style.color = "#b42318";
+        return;
+    }
+
+    inventorySubmit.disabled = true;
+    inventorySubmit.textContent = "Adding inventory...";
+
+    inventoryMessage.textContent = "Recording received inventory...";
+    inventoryMessage.style.color = "#285748";
+
+    try {
+        const response = await fetch(INVENTORY_URL, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify(inventory)
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                result.error || "Unable to receive inventory."
+            );
+        }
+
+        inventoryMessage.textContent =
+            `Successfully received ${inventory.quantity} ${inventory.item_type}${inventory.quantity === 1 ? "" : "s"}!`;
+        inventoryMessage.style.color = "#285748";
+
+        // Reset the quantity without losing the selected collection point.
+        document.getElementById("inventory-quantity").value = "1";
+
+        // Retrieve the updated inventory.
+        await loadCollectionPoints();
+
+    } catch (error) {
+        console.error("Inventory submission failed:", error);
+
+        inventoryMessage.textContent =
+            error.message || "Something went wrong. Please try again.";
+
+        inventoryMessage.style.color = "#b42318";
+
+    } finally {
+        inventorySubmit.disabled = false;
+        inventorySubmit.textContent = "Add to inventory";
+    }
+});
+
+
+
+
 // Register a new donation.
 form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -215,3 +501,9 @@ refreshButton.addEventListener("click", loadDonations);
 
 // Load donations when the website opens.
 loadDonations();
+
+// Refresh collection points manually.
+refreshCollectionPointsButton.addEventListener("click", loadCollectionPoints);
+
+// Load collection points when the website opens.
+loadCollectionPoints();

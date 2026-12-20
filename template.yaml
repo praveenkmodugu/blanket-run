@@ -69,6 +69,41 @@ Resources:
             Method: options
             RestApiId: !Ref BlanketRunApi
 
+        CreateCollectionPoint:
+          Type: Api
+          Properties:
+            Path: /collection-points
+            Method: post
+            RestApiId: !Ref BlanketRunApi
+
+        ListCollectionPoints:
+          Type: Api
+          Properties:
+            Path: /collection-points
+            Method: get
+            RestApiId: !Ref BlanketRunApi
+
+        OptionsCollectionPoints:
+          Type: Api
+          Properties:
+            Path: /collection-points
+            Method: options
+            RestApiId: !Ref BlanketRunApi
+
+        ReceiveCollectionPointInventory:
+          Type: Api
+          Properties:
+            Path: /collection-points/inventory
+            Method: post
+            RestApiId: !Ref BlanketRunApi
+
+        OptionsCollectionPointInventory:
+          Type: Api
+          Properties:
+            Path: /collection-points/inventory
+            Method: options
+            RestApiId: !Ref BlanketRunApi
+
 Outputs:
   DonationsApiUrl:
     Description: Blanket Run donations API endpoint

@@ -6,7 +6,13 @@ from urllib.request import Request, urlopen
 from urllib.parse import urlsplit
 
 FRONTEND_DIR = Path(__file__).resolve().parent / "frontend"
-API_URL = "http://127.0.0.1:3000/donations"
+API_BASE_URL = "http://127.0.0.1:3000"
+
+API_ROUTES = {
+    "/api/donations": "/donations",
+    "/api/collection-points": "/collection-points",
+    "/api/collection-points/inventory": "/collection-points/inventory",
+}
 
 
 class BlanketRunHandler(SimpleHTTPRequestHandler):
@@ -14,7 +20,7 @@ class BlanketRunHandler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=str(FRONTEND_DIR), **kwargs)
 
     def is_api_request(self):
-        return urlsplit(self.path).path == "/api/donations"
+        return urlsplit(self.path).path in API_ROUTES
 
     def send_api_response(self, status, content_type, body):
         self.send_response(status)
@@ -36,12 +42,15 @@ class BlanketRunHandler(SimpleHTTPRequestHandler):
         if content_type:
             headers["Content-Type"] = content_type
 
+        api_path = API_ROUTES[urlsplit(self.path).path]
+
+
         request = Request(
-            API_URL,
+            f"{API_BASE_URL}{api_path}",
             data=body,
             headers=headers,
             method=self.command,
-        )
+)
 
         try:
             with urlopen(request, timeout=10) as response:
