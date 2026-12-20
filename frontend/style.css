@@ -795,3 +795,65 @@ button:focus-visible {
         margin-top: 40px;
     }
 }
+
+
+/* VOLUNTEER PICKUP CONTROLS */
+
+.volunteer-controls {
+    max-width: 1100px;
+    margin: 0 auto 22px;
+    padding: 20px;
+    display: grid;
+    grid-template-columns: max-content minmax(220px, 1fr);
+    gap: 10px 16px;
+    align-items: center;
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.volunteer-controls label {
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.volunteer-controls input {
+    width: 100%;
+    padding: 12px 14px;
+    color: var(--text);
+    background: #fbfbf8;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    outline: none;
+    font-size: 13px;
+}
+
+.volunteer-controls input:focus {
+    border-color: var(--green-light);
+    box-shadow: 0 0 0 3px rgba(40, 87, 72, 0.09);
+}
+
+.volunteer-controls p {
+    grid-column: 1 / -1;
+    min-height: 18px;
+    font-size: 12px;
+    text-align: center;
+}
+
+.donation-card .primary-button {
+    width: 100%;
+    margin-top: 14px;
+}
+
+/* Mobile volunteer controls */
+@media (max-width: 650px) {
+    .volunteer-controls {
+        grid-template-columns: 1fr;
+        padding: 17px;
+    }
+
+    .volunteer-controls p {
+        grid-column: 1;
+    }
+}

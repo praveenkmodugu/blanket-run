@@ -10,6 +10,8 @@ API_BASE_URL = "http://127.0.0.1:3000"
 
 API_ROUTES = {
     "/api/donations": "/donations",
+    "/api/donations/claim": "/donations/claim",
+    "/api/donations/collect": "/donations/collect",
     "/api/collection-points": "/collection-points",
     "/api/collection-points/inventory": "/collection-points/inventory",
 }

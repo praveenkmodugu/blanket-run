@@ -69,6 +69,34 @@ Resources:
             Method: options
             RestApiId: !Ref BlanketRunApi
 
+        ClaimDonation:
+          Type: Api
+          Properties:
+            Path: /donations/claim
+            Method: post
+            RestApiId: !Ref BlanketRunApi
+
+        OptionsClaimDonation:
+          Type: Api
+          Properties:
+            Path: /donations/claim
+            Method: options
+            RestApiId: !Ref BlanketRunApi
+
+        CompletePickup:
+          Type: Api
+          Properties:
+            Path: /donations/collect
+            Method: post
+            RestApiId: !Ref BlanketRunApi
+
+        OptionsCompletePickup:
+          Type: Api
+          Properties:
+            Path: /donations/collect
+            Method: options
+            RestApiId: !Ref BlanketRunApi
+
         CreateCollectionPoint:
           Type: Api
           Properties:

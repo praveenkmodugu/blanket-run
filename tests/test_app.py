@@ -352,5 +352,138 @@ class DonationAPITests(unittest.TestCase):
         self.assertIn("Update", operations[0])
         self.assertIn("Put", operations[1])
 
+
+
+
+    def test_available_donation_can_be_claimed(self):
+        event = self.make_event("POST", {
+            "donation_id": "DON-1",
+            "volunteer_name": "Praveen",
+        }, path="/donations/claim")
+
+        self.mock_table.get_item.return_value = {
+            "Item": {
+                "id": "DON-1",
+                "record_type": "donation",
+                "status": "available",
+            }
+        }
+
+        self.mock_table.update_item.return_value = {
+            "Attributes": {
+                "id": "DON-1",
+                "status": "claimed",
+                "claimed_by": "Praveen",
+            }
+        }
+
+        response = app.handler(event, None)
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 200)
+        self.assertEqual(
+            result["message"],
+            "Pickup claimed successfully"
+        )
+
+        self.mock_table.update_item.assert_called_once()
+
+        values = self.mock_table.update_item.call_args.kwargs[
+            "ExpressionAttributeValues"
+        ]
+
+        self.assertEqual(values[":volunteer_name"], "Praveen")
+        self.assertEqual(values[":claimed"], "claimed")
+
+    def test_second_volunteer_cannot_claim_already_claimed_donation(self):
+        event = self.make_event("POST", {
+            "donation_id": "DON-1",
+            "volunteer_name": "Volunteer B",
+        }, path="/donations/claim")
+
+        self.mock_table.get_item.return_value = {
+            "Item": {
+                "id": "DON-1",
+                "record_type": "donation",
+                "status": "available",
+            }
+        }
+
+        self.mock_table.update_item.side_effect = (
+            app.botocore.exceptions.ClientError(
+                {
+                    "Error": {
+                        "Code": "ConditionalCheckFailedException",
+                        "Message": "Donation already claimed",
+                    }
+                },
+                "UpdateItem",
+            )
+        )
+
+        response = app.handler(event, None)
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 409)
+        self.assertIn("already claimed", result["error"])
+
+    def test_claiming_volunteer_can_complete_pickup(self):
+        event = self.make_event("POST", {
+            "donation_id": "DON-1",
+            "volunteer_name": "Praveen",
+        }, path="/donations/collect")
+
+        self.mock_table.get_item.return_value = {
+            "Item": {
+                "id": "DON-1",
+                "record_type": "donation",
+                "status": "claimed",
+                "claimed_by": "Praveen",
+            }
+        }
+
+        self.mock_table.update_item.return_value = {
+            "Attributes": {
+                "id": "DON-1",
+                "status": "collected",
+                "claimed_by": "Praveen",
+            }
+        }
+
+        response = app.handler(event, None)
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 200)
+        self.assertEqual(
+            result["message"],
+            "Pickup marked as collected successfully"
+        )
+
+        self.mock_table.update_item.assert_called_once()
+
+    def test_different_volunteer_cannot_complete_pickup(self):
+        event = self.make_event("POST", {
+            "donation_id": "DON-1",
+            "volunteer_name": "Volunteer B",
+        }, path="/donations/collect")
+
+        self.mock_table.get_item.return_value = {
+            "Item": {
+                "id": "DON-1",
+                "record_type": "donation",
+                "status": "claimed",
+                "claimed_by": "Volunteer A",
+            }
+        }
+
+        response = app.handler(event, None)
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 403)
+        self.assertIn("Only the claiming volunteer", result["error"])
+
+        self.mock_table.update_item.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

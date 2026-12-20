@@ -32,6 +32,14 @@ const donationList = document.getElementById("donation-list");
 const donationCount = document.getElementById("donation-count");
 const refreshButton = document.getElementById("refresh-button");
 
+// Volunteer pickup API endpoints.
+const CLAIM_PICKUP_URL = "/api/donations/claim";
+const COMPLETE_PICKUP_URL = "/api/donations/collect";
+
+// Volunteer controls.
+const volunteerNameInput = document.getElementById("volunteer-name");
+const volunteerMessage = document.getElementById("volunteer-message");
+
 
 // Display a form message.
 function showMessage(message, type = "success") {
@@ -42,6 +50,7 @@ function showMessage(message, type = "success") {
 
 
 // Create a donation card safely using textContent.
+
 function createDonationCard(donation) {
     const card = document.createElement("article");
     card.className = "donation-card";
@@ -60,11 +69,13 @@ function createDonationCard(donation) {
         `${quantity} ${item}${quantity === 1 ? "" : "s"}`;
 
     const location = document.createElement("p");
-    location.textContent = `Location: ${donation.location || "Not provided"}`;
+    location.textContent =
+        `Location: ${donation.location || "Not provided"}`;
+
+    const currentStatus = donation.status || "available";
 
     const status = document.createElement("p");
-    status.textContent =
-        `Status: ${donation.status || "Available"}`;
+    status.textContent = `Status: ${currentStatus}`;
 
     card.append(tag, title, location, status);
 
@@ -85,8 +96,155 @@ function createDonationCard(donation) {
         card.appendChild(date);
     }
 
+    // Show the appropriate volunteer action.
+    if (currentStatus === "available") {
+        const claimButton = document.createElement("button");
+        claimButton.type = "button";
+        claimButton.className = "primary-button";
+        claimButton.textContent = "Claim pickup";
+
+        claimButton.addEventListener("click", () => {
+            claimPickup(donation.id);
+        });
+
+        card.appendChild(claimButton);
+
+    } else if (currentStatus === "claimed") {
+        const claimedBy = document.createElement("p");
+        claimedBy.textContent =
+            `Claimed by: ${donation.claimed_by || "Unknown volunteer"}`;
+
+        card.appendChild(claimedBy);
+
+        if (
+            donation.claimed_by &&
+            donation.claimed_by === volunteerNameInput.value.trim()
+        ) {
+            const completeButton = document.createElement("button");
+            completeButton.type = "button";
+            completeButton.className = "primary-button";
+            completeButton.textContent = "Mark as collected";
+
+            completeButton.addEventListener("click", () => {
+                completePickup(donation.id);
+            });
+
+            card.appendChild(completeButton);
+        }
+
+    } else if (currentStatus === "collected") {
+        const completedMessage = document.createElement("p");
+        completedMessage.textContent = "Pickup completed successfully.";
+        card.appendChild(completedMessage);
+    }
+
     return card;
 }
+
+
+
+// Claim an available donation for a volunteer.
+async function claimPickup(donationId) {
+    const volunteerName = volunteerNameInput.value.trim();
+
+    if (!volunteerName) {
+        volunteerMessage.textContent =
+            "Please enter your volunteer name first.";
+        volunteerMessage.style.color = "#b42318";
+        volunteerNameInput.focus();
+        return;
+    }
+
+    try {
+        const response = await fetch(CLAIM_PICKUP_URL, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                donation_id: donationId,
+                volunteer_name: volunteerName
+            })
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.error || "Unable to claim pickup.");
+        }
+
+        volunteerMessage.textContent =
+            "Pickup claimed successfully! You can now complete this pickup.";
+
+        volunteerMessage.style.color = "#285748";
+
+        await loadDonations();
+
+    } catch (error) {
+        console.error("Pickup claim failed:", error);
+
+        volunteerMessage.textContent =
+            error.message || "Unable to claim pickup. Please try again.";
+
+        volunteerMessage.style.color = "#b42318";
+    }
+}
+
+
+// Mark a claimed donation as collected.
+async function completePickup(donationId) {
+    const volunteerName = volunteerNameInput.value.trim();
+
+    if (!volunteerName) {
+        volunteerMessage.textContent =
+            "Please enter your volunteer name first.";
+        volunteerMessage.style.color = "#b42318";
+        volunteerNameInput.focus();
+        return;
+    }
+
+    try {
+        const response = await fetch(COMPLETE_PICKUP_URL, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                donation_id: donationId,
+                volunteer_name: volunteerName
+            })
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                result.error || "Unable to complete pickup."
+            );
+        }
+
+        volunteerMessage.textContent =
+            "Pickup completed successfully! Thank you for volunteering.";
+
+        volunteerMessage.style.color = "#285748";
+
+        await loadDonations();
+
+    } catch (error) {
+        console.error("Pickup completion failed:", error);
+
+        volunteerMessage.textContent =
+            error.message || "Unable to complete pickup. Please try again.";
+
+        volunteerMessage.style.color = "#b42318";
+    }
+}
+
+
+// Refresh donation cards when the volunteer name changes.
+volunteerNameInput.addEventListener("change", loadDonations);
+
+
 
 
 // Load donations and update the page.

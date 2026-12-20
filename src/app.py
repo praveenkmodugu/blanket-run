@@ -135,6 +135,203 @@ def create_donation(event):
     })
 
 
+def claim_pickup(event):
+    body = event.get("body") or ""
+
+    try:
+        data = json.loads(body) if isinstance(body, str) else body
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return make_response(400, {
+            "error": "Request body must contain valid JSON"
+        })
+
+    if not isinstance(data, dict):
+        return make_response(400, {
+            "error": "Request body must be a JSON object"
+        })
+
+    donation_id = data.get("donation_id")
+    volunteer_name = data.get("volunteer_name")
+
+    if not isinstance(donation_id, str) or not donation_id.strip():
+        return make_response(400, {
+            "error": "donation_id is required"
+        })
+
+    if not isinstance(volunteer_name, str) or not volunteer_name.strip():
+        return make_response(400, {
+            "error": "volunteer_name is required"
+        })
+
+    donation_id = donation_id.strip()
+    volunteer_name = volunteer_name.strip()
+
+    if len(volunteer_name) > 100:
+        return make_response(400, {
+            "error": "volunteer_name is too long"
+        })
+
+    result = table.get_item(
+        Key={"id": donation_id},
+        ConsistentRead=True,
+    )
+
+    donation = result.get("Item")
+
+    if not donation or donation.get("record_type", "donation") != "donation":
+        return make_response(404, {
+            "error": "Donation not found"
+        })
+
+    if donation.get("status", "available") != "available":
+        return make_response(409, {
+            "error": "This donation is no longer available"
+        })
+
+    claimed_at = datetime.now(timezone.utc).isoformat()
+
+    try:
+        update_result = table.update_item(
+            Key={"id": donation_id},
+            UpdateExpression=(
+                "SET #record_type = :donation, "
+                "#status = :claimed, "
+                "#claimed_by = :volunteer_name, "
+                "#claimed_at = :claimed_at"
+            ),
+            ConditionExpression=(
+                "(attribute_not_exists(#record_type) "
+                "OR #record_type = :donation) "
+                "AND "
+                "(attribute_not_exists(#status) "
+                "OR #status = :available)"
+            ),
+            ExpressionAttributeNames={
+                "#record_type": "record_type",
+                "#status": "status",
+                "#claimed_by": "claimed_by",
+                "#claimed_at": "claimed_at",
+            },
+            ExpressionAttributeValues={
+                ":donation": "donation",
+                ":available": "available",
+                ":claimed": "claimed",
+                ":volunteer_name": volunteer_name,
+                ":claimed_at": claimed_at,
+            },
+            ReturnValues="ALL_NEW",
+        )
+
+    except botocore.exceptions.ClientError as error:
+        if error.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            return make_response(409, {
+                "error": "Another volunteer has already claimed this donation"
+            })
+        raise
+
+    return make_response(200, {
+        "message": "Pickup claimed successfully",
+        "donation": update_result["Attributes"],
+    })
+
+
+def complete_pickup(event):
+    body = event.get("body") or ""
+
+    try:
+        data = json.loads(body) if isinstance(body, str) else body
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return make_response(400, {
+            "error": "Request body must contain valid JSON"
+        })
+
+    if not isinstance(data, dict):
+        return make_response(400, {
+            "error": "Request body must be a JSON object"
+        })
+
+    donation_id = data.get("donation_id")
+    volunteer_name = data.get("volunteer_name")
+
+    if not isinstance(donation_id, str) or not donation_id.strip():
+        return make_response(400, {
+            "error": "donation_id is required"
+        })
+
+    if not isinstance(volunteer_name, str) or not volunteer_name.strip():
+        return make_response(400, {
+            "error": "volunteer_name is required"
+        })
+
+    donation_id = donation_id.strip()
+    volunteer_name = volunteer_name.strip()
+
+    result = table.get_item(
+        Key={"id": donation_id},
+        ConsistentRead=True,
+    )
+
+    donation = result.get("Item")
+
+    if not donation or donation.get("record_type", "donation") != "donation":
+        return make_response(404, {
+            "error": "Donation not found"
+        })
+
+    if donation.get("status") != "claimed":
+        return make_response(409, {
+            "error": "This donation has not been claimed"
+        })
+
+    if donation.get("claimed_by") != volunteer_name:
+        return make_response(403, {
+            "error": "Only the claiming volunteer can complete this pickup"
+        })
+
+    collected_at = datetime.now(timezone.utc).isoformat()
+
+    try:
+        update_result = table.update_item(
+            Key={"id": donation_id},
+            UpdateExpression=(
+                "SET #status = :collected, "
+                "#collected_at = :collected_at"
+            ),
+            ConditionExpression=(
+                "#record_type = :donation "
+                "AND #status = :claimed "
+                "AND #claimed_by = :volunteer_name"
+            ),
+            ExpressionAttributeNames={
+                "#record_type": "record_type",
+                "#status": "status",
+                "#claimed_by": "claimed_by",
+                "#collected_at": "collected_at",
+            },
+            ExpressionAttributeValues={
+                ":donation": "donation",
+                ":claimed": "claimed",
+                ":collected": "collected",
+                ":volunteer_name": volunteer_name,
+                ":collected_at": collected_at,
+            },
+            ReturnValues="ALL_NEW",
+        )
+
+    except botocore.exceptions.ClientError as error:
+        if error.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            return make_response(409, {
+                "error": "Pickup status changed. Please refresh and try again."
+            })
+        raise
+
+    return make_response(200, {
+        "message": "Pickup marked as collected successfully",
+        "donation": update_result["Attributes"],
+    })
+
+
+
 def create_collection_point(event):
     body = event.get("body") or ""
 
@@ -439,6 +636,25 @@ def handler(event, context):
     try:
         if method == "OPTIONS":
             return make_response(200, {"message": "OK"})
+
+        if path == "/donations/claim":
+            if method == "POST":
+                return claim_pickup(event)
+
+            return make_response(405, {
+                "error": "Method not allowed"
+            })
+
+        if path == "/donations/collect":
+            if method == "POST":
+                return complete_pickup(event)
+
+            return make_response(405, {
+                "error": "Method not allowed"
+            })
+
+
+
 
         if path == "/donations":
             if method == "POST":
