@@ -17,6 +17,7 @@ API_ROUTES = {
     "/api/shelters": "/shelters",
     "/api/shelters/needs": "/shelters/needs",
     "/api/shelters/matches": "/shelters/matches",
+    "/api/shelters/reservations": "/shelters/reservations",
 }
 
 

@@ -1090,6 +1090,303 @@ def list_shelter_matches():
     })
 
 
+def reserve_shelter_inventory(event):
+    body = event.get("body") or ""
+
+    if event.get("isBase64Encoded") and body:
+        try:
+            body = base64.b64decode(body, validate=True).decode("utf-8")
+        except (binascii.Error, UnicodeDecodeError, TypeError, ValueError):
+            return make_response(400, {
+                "error": "Request body must contain valid Base64-encoded UTF-8"
+            })
+
+    try:
+        data = json.loads(body) if isinstance(body, str) else body
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return make_response(400, {
+            "error": "Request body must contain valid JSON"
+        })
+
+    if not isinstance(data, dict):
+        return make_response(400, {
+            "error": "Request body must be a JSON object"
+        })
+
+    shelter_id = data.get("shelter_id")
+    collection_point_id = data.get("collection_point_id")
+    volunteer_name = data.get("volunteer_name")
+    item_type = str(data.get("item_type", "")).strip().lower()
+
+    for field, value in (
+        ("shelter_id", shelter_id),
+        ("collection_point_id", collection_point_id),
+        ("volunteer_name", volunteer_name),
+    ):
+        if not isinstance(value, str) or not value.strip():
+            return make_response(400, {
+                "error": f"{field} is required"
+            })
+
+    shelter_id = shelter_id.strip()
+    collection_point_id = collection_point_id.strip()
+    volunteer_name = volunteer_name.strip()
+
+    if len(volunteer_name) > 100:
+        return make_response(400, {
+            "error": "volunteer_name is too long"
+        })
+
+    if item_type not in ("blanket", "jacket"):
+        return make_response(400, {
+            "error": "item_type must be blanket or jacket"
+        })
+
+    try:
+        quantity = _parse_nonnegative_quantity(
+            data.get("quantity"),
+            "quantity",
+        )
+    except ValueError as error:
+        return make_response(400, {"error": str(error)})
+
+    if quantity < 1 or quantity > 500:
+        return make_response(400, {
+            "error": "quantity must be between 1 and 500"
+        })
+
+    # Retrieve the latest shelter and collection-point records.
+    point_result = table.get_item(
+        Key={"id": collection_point_id},
+        ConsistentRead=True,
+    )
+
+    shelter_result = table.get_item(
+        Key={"id": shelter_id},
+        ConsistentRead=True,
+    )
+
+    collection_point = point_result.get("Item")
+    shelter = shelter_result.get("Item")
+
+    if (
+        not collection_point
+        or collection_point.get("record_type") != "collection_point"
+    ):
+        return make_response(404, {
+            "error": "Collection point not found"
+        })
+
+    if not shelter or shelter.get("record_type") != "shelter":
+        return make_response(404, {
+            "error": "Shelter not found"
+        })
+
+    # Verify that both records belong to the same locality.
+    def normalize_locality(location):
+        if not isinstance(location, str):
+            return ""
+
+        return " ".join(
+            location.split(",", 1)[0].casefold().split()
+        )
+
+    shelter_locality = normalize_locality(shelter.get("location"))
+    point_locality = normalize_locality(
+        collection_point.get("location")
+    )
+
+    if not shelter_locality or shelter_locality != point_locality:
+        return make_response(400, {
+            "error": "Shelter and collection point must be in the same locality"
+        })
+
+    inventory_field = (
+        "blankets_available"
+        if item_type == "blanket"
+        else "jackets_available"
+    )
+
+    requested_field = f"{item_type}s_requested"
+    reserved_field = f"{item_type}s_reserved"
+    fulfilled_field = f"{item_type}s_fulfilled"
+
+    try:
+        def stored_quantity(record, field):
+            value = Decimal(str(record.get(field, 0)))
+
+            if (
+                not value.is_finite()
+                or value != value.to_integral_value()
+                or value < 0
+            ):
+                raise ValueError(f"Invalid stored quantity: {field}")
+
+            return int(value)
+
+        current_stock = stored_quantity(
+            collection_point,
+            inventory_field,
+        )
+
+        requested = stored_quantity(shelter, requested_field)
+        reserved = stored_quantity(shelter, reserved_field)
+        fulfilled = stored_quantity(shelter, fulfilled_field)
+
+    except (ArithmeticError, TypeError, ValueError):
+        return make_response(500, {
+            "error": "Stored inventory or shelter quantities are invalid"
+        })
+
+    if current_stock < quantity:
+        return make_response(409, {
+            "error": "Insufficient collection-point inventory"
+        })
+
+    remaining_need = requested - reserved - fulfilled
+
+    if remaining_need < 0:
+        return make_response(500, {
+            "error": "Stored shelter allocations are inconsistent"
+        })
+
+    if remaining_need < quantity:
+        return make_response(409, {
+            "error": "Reservation exceeds the shelter's remaining need"
+        })
+
+    now = datetime.now(timezone.utc).isoformat()
+
+    reservation = {
+        "id": str(uuid.uuid4()),
+        "record_type": "reservation",
+        "shelter_id": shelter_id,
+        "collection_point_id": collection_point_id,
+        "item_type": item_type,
+        "quantity": quantity,
+        "volunteer_name": volunteer_name,
+        "status": "reserved",
+        "created_at": now,
+        "updated_at": now,
+    }
+
+    # Atomically update inventory, shelter allocation and reservation.
+    try:
+        dynamodb_client.transact_write_items(
+            TransactItems=[
+                {
+                    "Update": {
+                        "TableName": TABLE_NAME,
+                        "Key": {
+                            "id": {"S": collection_point_id}
+                        },
+                        "UpdateExpression": (
+                            "SET #inventory = #inventory - :quantity"
+                        ),
+                        "ConditionExpression": (
+                            "#record_type = :collection_point "
+                            "AND #inventory >= :quantity"
+                        ),
+                        "ExpressionAttributeNames": {
+                            "#record_type": "record_type",
+                            "#inventory": inventory_field,
+                        },
+                        "ExpressionAttributeValues": {
+                            ":collection_point": {
+                                "S": "collection_point"
+                            },
+                            ":quantity": {"N": str(quantity)},
+                        },
+                    }
+                },
+                {
+                    "Update": {
+                        "TableName": TABLE_NAME,
+                        "Key": {
+                            "id": {"S": shelter_id}
+                        },
+                        "UpdateExpression": (
+                            "SET #reserved = #reserved + :quantity, "
+                            "#updated_at = :updated_at"
+                        ),
+                        "ConditionExpression": (
+                            "#record_type = :shelter "
+                            "AND #requested = :old_requested "
+                            "AND #reserved = :old_reserved "
+                            "AND #fulfilled = :old_fulfilled"
+                        ),
+                        "ExpressionAttributeNames": {
+                            "#record_type": "record_type",
+                            "#requested": requested_field,
+                            "#reserved": reserved_field,
+                            "#fulfilled": fulfilled_field,
+                            "#updated_at": "updated_at",
+                        },
+                        "ExpressionAttributeValues": {
+                            ":shelter": {"S": "shelter"},
+                            ":quantity": {"N": str(quantity)},
+                            ":updated_at": {"S": now},
+                            ":old_requested": {
+                                "N": str(requested)
+                            },
+                            ":old_reserved": {
+                                "N": str(reserved)
+                            },
+                            ":old_fulfilled": {
+                                "N": str(fulfilled)
+                            },
+                        },
+                    }
+                },
+                {
+                    "Put": {
+                        "TableName": TABLE_NAME,
+                        "Item": {
+                            "id": {"S": reservation["id"]},
+                            "record_type": {"S": "reservation"},
+                            "shelter_id": {"S": shelter_id},
+                            "collection_point_id": {
+                                "S": collection_point_id
+                            },
+                            "item_type": {"S": item_type},
+                            "quantity": {"N": str(quantity)},
+                            "volunteer_name": {"S": volunteer_name},
+                            "status": {"S": "reserved"},
+                            "created_at": {"S": now},
+                            "updated_at": {"S": now},
+                        },
+                        "ConditionExpression": "attribute_not_exists(id)",
+                    }
+                },
+            ]
+        )
+
+    except botocore.exceptions.ClientError as error:
+        error_code = error.response.get("Error", {}).get("Code")
+
+        if error_code in (
+            "TransactionCanceledException",
+            "TransactionConflictException",
+            "ConditionalCheckFailedException",
+        ):
+            return make_response(409, {
+                "error": (
+                    "Stock or shelter requirements changed during reservation. "
+                    "Refresh the records and try again."
+                )
+            })
+
+        raise
+
+    return make_response(201, {
+        "message": "Inventory reserved successfully",
+        "reservation": reservation,
+        "collection_point_stock_remaining": current_stock - quantity,
+        "shelter_remaining_need": remaining_need - quantity,
+    })
+
+
+
 
 
 
@@ -1141,6 +1438,14 @@ def handler(event, context):
         if path == "/shelters/needs":
             if method == "POST":
                 return update_shelter_needs(event)
+
+            return make_response(405, {
+                "error": "Method not allowed"
+            })
+
+        if path == "/shelters/reservations":
+            if method == "POST":
+                return reserve_shelter_inventory(event)
 
             return make_response(405, {
                 "error": "Method not allowed"

@@ -352,6 +352,182 @@ class DonationAPITests(unittest.TestCase):
         self.assertIn("Update", operations[0])
         self.assertIn("Put", operations[1])
 
+    
+    def test_shelter_inventory_reservation_creates_atomic_transaction(self):
+        event = self.make_event("POST", {
+            "shelter_id": "SHELTER-1",
+            "collection_point_id": "CP-1",
+            "volunteer_name": "Praveen",
+            "item_type": "blanket",
+            "quantity": 5,
+        }, path="/shelters/reservations")
+
+        self.mock_table.get_item.side_effect = [
+            {
+                "Item": {
+                    "id": "CP-1",
+                    "record_type": "collection_point",
+                    "location": "Guntur, Andhra Pradesh",
+                    "blankets_available": 7,
+                }
+            },
+            {
+                "Item": {
+                    "id": "SHELTER-1",
+                    "record_type": "shelter",
+                    "location": "Guntur",
+                    "blankets_requested": 15,
+                    "blankets_reserved": 0,
+                    "blankets_fulfilled": 0,
+                }
+            },
+        ]
+
+        response = app.handler(event, None)
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 201)
+        self.assertEqual(
+            result["message"],
+            "Inventory reserved successfully",
+        )
+        self.assertEqual(
+            result["collection_point_stock_remaining"], 2
+        )
+        self.assertEqual(result["shelter_remaining_need"], 10)
+
+        transaction = self.mock_dynamodb_client.transact_write_items
+        transaction.assert_called_once()
+
+        operations = transaction.call_args.kwargs["TransactItems"]
+
+        self.assertEqual(len(operations), 3)
+        self.assertIn("Update", operations[0])
+        self.assertIn("Update", operations[1])
+        self.assertIn("Put", operations[2])
+
+        reservation = operations[2]["Put"]["Item"]
+
+        self.assertEqual(reservation["record_type"]["S"], "reservation")
+        self.assertEqual(reservation["volunteer_name"]["S"], "Praveen")
+        self.assertEqual(reservation["quantity"]["N"], "5")
+        self.assertEqual(reservation["status"]["S"], "reserved")
+
+    def test_shelter_inventory_reservation_rejects_insufficient_stock(self):
+        event = self.make_event("POST", {
+            "shelter_id": "SHELTER-1",
+            "collection_point_id": "CP-1",
+            "volunteer_name": "Praveen",
+            "item_type": "blanket",
+            "quantity": 5,
+        }, path="/shelters/reservations")
+
+        self.mock_table.get_item.side_effect = [
+            {
+                "Item": {
+                    "id": "CP-1",
+                    "record_type": "collection_point",
+                    "location": "Guntur",
+                    "blankets_available": 4,
+                }
+            },
+            {
+                "Item": {
+                    "id": "SHELTER-1",
+                    "record_type": "shelter",
+                    "location": "Guntur",
+                    "blankets_requested": 15,
+                    "blankets_reserved": 0,
+                    "blankets_fulfilled": 0,
+                }
+            },
+        ]
+
+        response = app.handler(event, None)
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 409)
+        self.assertIn("Insufficient", result["error"])
+
+        self.mock_dynamodb_client.transact_write_items.assert_not_called()
+
+    def test_shelter_inventory_reservation_cannot_exceed_remaining_need(self):
+        event = self.make_event("POST", {
+            "shelter_id": "SHELTER-1",
+            "collection_point_id": "CP-1",
+            "volunteer_name": "Praveen",
+            "item_type": "blanket",
+            "quantity": 5,
+        }, path="/shelters/reservations")
+
+        self.mock_table.get_item.side_effect = [
+            {
+                "Item": {
+                    "id": "CP-1",
+                    "record_type": "collection_point",
+                    "location": "Guntur",
+                    "blankets_available": 7,
+                }
+            },
+            {
+                "Item": {
+                    "id": "SHELTER-1",
+                    "record_type": "shelter",
+                    "location": "Guntur",
+                    "blankets_requested": 15,
+                    "blankets_reserved": 12,
+                    "blankets_fulfilled": 0,
+                }
+            },
+        ]
+
+        response = app.handler(event, None)
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 409)
+        self.assertIn("remaining need", result["error"])
+
+        self.mock_dynamodb_client.transact_write_items.assert_not_called()
+
+    def test_shelter_inventory_reservation_rejects_different_localities(self):
+        event = self.make_event("POST", {
+            "shelter_id": "SHELTER-1",
+            "collection_point_id": "CP-1",
+            "volunteer_name": "Praveen",
+            "item_type": "blanket",
+            "quantity": 1,
+        }, path="/shelters/reservations")
+
+        self.mock_table.get_item.side_effect = [
+            {
+                "Item": {
+                    "id": "CP-1",
+                    "record_type": "collection_point",
+                    "location": "Vijayawada",
+                    "blankets_available": 7,
+                }
+            },
+            {
+                "Item": {
+                    "id": "SHELTER-1",
+                    "record_type": "shelter",
+                    "location": "Guntur",
+                    "blankets_requested": 15,
+                    "blankets_reserved": 0,
+                    "blankets_fulfilled": 0,
+                }
+            },
+        ]
+
+        response = app.handler(event, None)
+        result = json.loads(response["body"])
+
+        self.assertEqual(response["statusCode"], 400)
+        self.assertIn("same locality", result["error"])
+
+        self.mock_dynamodb_client.transact_write_items.assert_not_called()
+
+
 
 
 
